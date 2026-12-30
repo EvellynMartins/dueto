@@ -4,7 +4,7 @@ import type { CreatePayload, LancamentoRow, Pessoa } from '../api/types'
 import { useAutoCategorias } from '../hooks/useAutoCategorias'
 import { useCategorias } from '../hooks/useCategorias'
 import { acharDuplicadas } from '../lib/dedupe'
-import { formatBRL, formatDateBR, parseBRL } from '../lib/format'
+import { formatBRL, formatCompetenciaBR, formatDateBR, parseBRL } from '../lib/format'
 import { extractPdfLinesWithMeta, getLastExtractionDebug } from '../lib/parsers/pdf-extract'
 import { BANKS, BANK_ORDER, detectBank, parseFatura, type Bank, type BankSelection } from '../lib/parsers/registry'
 import { importarReducer, initialImportarState, type LineState } from './importarReducer'
@@ -19,6 +19,14 @@ import { importarReducer, initialImportarState, type LineState } from './importa
  * Se quiser estender (terceiros, mudança de apelido), adicionar uma coluna
  * `aliases` na tabela `pessoas` e plugar aqui.
  */
+/** Dia do vencimento aplicado ao mês `comp` (YYYY-MM), com clamp no fim do mês. */
+function dataNoMes(comp: string, vencISO: string): string {
+  const [y, m] = comp.split('-').map(Number)
+  const ultimo = new Date(y, m, 0).getDate()
+  const dia = Math.min(Number(vencISO.slice(8, 10)) || 1, ultimo)
+  return `${comp}-${String(dia).padStart(2, '0')}`
+}
+
 function inferPessoaFromTitular(titular: string, fallback: Pessoa): Pessoa {
   if (!titular) return fallback
   if (/\bevellyn\b|\beve\b/i.test(titular)) return 'Evellyn'
@@ -28,9 +36,12 @@ function inferPessoaFromTitular(titular: string, fallback: Pessoa): Pessoa {
 
 interface Props {
   me: WhoamiData | null
+  /** Mês selecionado no app (YYYY-MM): os lançamentos da fatura entram nele,
+   *  não no mês do vencimento. */
+  competencia: string
 }
 
-export function ImportarPage({ me }: Props) {
+export function ImportarPage({ me, competencia }: Props) {
   const [state, dispatch] = useReducer(importarReducer, initialImportarState)
   const { phase, error, parsed, rawLines, lines, saveResult } = state
   const [showOnlyDupes, setShowOnlyDupes] = useState(false)
@@ -73,6 +84,9 @@ export function ImportarPage({ me }: Props) {
         throw new Error(`Nenhuma transação encontrada — o PDF parece não ser uma fatura ${BANKS[bank].label}.`)
       }
       const venc = result.meta.vencimento || ''
+      // Data dos lançamentos = mês selecionado no app. Mantém o dia do vencimento
+      // (limitado ao último dia do mês); editável por linha.
+      const dataLanc = dataNoMes(competencia, venc)
       // Prefill de pagador/dono baseado no TITULAR da fatura, não no usuário
       // logado. Importar a fatura da Evellyn estando logado como Bam é caso
       // comum — sem isso, dono ficaria errado pra todas as linhas.
@@ -83,7 +97,7 @@ export function ImportarPage({ me }: Props) {
           ? `${tx.descricao} (${tx.parcela_num}/${tx.parcela_total})`
           : tx.descricao
         return {
-          data: venc,
+          data: dataLanc,
           descricao: descTxt,
           // Pré-categoriza se houver mapping aprendido (não-bloqueante; user
           // pode trocar antes de salvar).
@@ -114,7 +128,7 @@ export function ImportarPage({ me }: Props) {
       // monta um set de chaves data+valor+descricao, e marca as linhas batidas.
       // Não bloqueia o usuário — se falhar, o import segue sem dedupe.
       try {
-        const comp = (venc || '').slice(0, 7)
+        const comp = competencia
         const compAnterior = comp ? shiftCompetencia(comp, -1) : ''
         const lookups: Promise<LancamentoRow[]>[] = []
         if (comp) lookups.push(lancamentosApi.list({ competencia: comp }))
@@ -347,7 +361,7 @@ export function ImportarPage({ me }: Props) {
           <div className="card">
             <p>
               Fatura {bankUsed && <span className="muted-light">({BANKS[bankUsed].label})</span>}: <strong>{parsed.meta.titular || (bankUsed ? BANKS[bankUsed].label : '—')}</strong>
-              {parsed.meta.vencimento && <> · venc <strong>{formatDateBR(parsed.meta.vencimento)}</strong></>}
+              {parsed.meta.vencimento && <> · venc <strong>{formatDateBR(parsed.meta.vencimento)}</strong></>} · lançando em <strong>{formatCompetenciaBR(competencia, 'long')}</strong>
               {parsed.meta.total > 0 && <> · total fatura <strong>{formatBRL(parsed.meta.total)}</strong></>}
             </p>
             {parsed.meta.titular && (

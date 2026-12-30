@@ -178,7 +178,7 @@ export default function App() {
         {route === 'orcamento' && <OrcamentoPage competencia={competencia} />}
         {route === 'acerto' && <AcertoPage competencia={competencia} />}
         {route === 'investimentos' && <InvestimentosPage filters={filters} me={me} />}
-        {route === 'importar' && <ImportarPage me={me} />}
+        {route === 'importar' && <ImportarPage me={me} competencia={competencia} />}
         {!['home', 'dashboard', 'despesas', 'receitas', 'orcamento', 'acerto', 'investimentos', 'importar'].includes(route) && (
           <p className="muted">Página desconhecida.</p>
         )}

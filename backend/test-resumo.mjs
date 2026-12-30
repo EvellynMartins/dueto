@@ -211,6 +211,18 @@ caso('enviarResumoQuinzenal (gatilho): usa a data de hoje e não quebra fora do 
   assert.ok(ctx.mock.mails.length <= 1)
 })
 
+// ---------- Task 3: gatilho ----------
+caso('instalarGatilhoResumo: idempotente, um só gatilho diário às 8h', () => {
+  run('reset()'); run('instalarGatilhoResumo()'); run('instalarGatilhoResumo()')
+  const t = ctx.mock.triggers.filter((x) => x.fn === 'enviarResumoQuinzenal')
+  assert.equal(t.length, 1); assert.equal(t[0].hora, 8)
+})
+caso('instalarGatilhoResumo: não remove gatilhos de outras funções', () => {
+  run('reset()'); const outro = { fn: 'outraCoisa', getHandlerFunction: () => 'outraCoisa' }; ctx.mock.triggers.push(outro)
+  run('instalarGatilhoResumo()')
+  assert.ok(ctx.mock.triggers.includes(outro))
+})
+
 let falhas = 0
 for (const [nome, fn] of casos) {
   try { fn(); console.log('ok   ', nome) } catch (e) { falhas++; console.log('FALHA', nome, '\n     ', e.message.split('\n')[0]) }

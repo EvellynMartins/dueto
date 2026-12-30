@@ -204,3 +204,13 @@ function enviarResumoTeste() {
   var hoje = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM');
   return enviarResumoQuinzenal_(hoje + '-16', { apenasPara: Session.getActiveUser().getEmail() });
 }
+
+// ---------- Gatilho ----------
+
+/** Rodar uma vez no editor. Idempotente: troca o gatilho existente por um diário às 8h. */
+function instalarGatilhoResumo() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'enviarResumoQuinzenal') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('enviarResumoQuinzenal').timeBased().everyDays(1).atHour(8).create();
+}

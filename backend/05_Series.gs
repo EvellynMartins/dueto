@@ -67,6 +67,9 @@ function createSerie_(params) {
     } else {
       row.competencia = addMonthsToCompetencia_(String(input.competencia), i);
     }
+    if (tipo === 'parcelado' && tableName === 'lancamentos') {
+      row.descricao = descricaoDaParcela_(row.descricao, i);
+    }
     row.serie_id = serieId;
     row.serie_tipo = tipo;
     row.parcela_num = i + 1;
@@ -184,6 +187,25 @@ function extendRecorrentesForTable_(tableName, targetPlus) {
   return extended;
 }
 
+/** Diferença em meses entre dois YYYY-MM (b - a). */
+function monthsBetween_(a, b) {
+  var pa = String(a).split('-').map(Number);
+  var pb = String(b).split('-').map(Number);
+  return (pb[0] * 12 + pb[1]) - (pa[0] * 12 + pa[1]);
+}
+
+/**
+ * Faturas importadas trazem "(N/M)" na descrição só da primeira parcela.
+ * Ao criar a série, cada linha recebe o seu próprio número: (N+i/M).
+ */
+function descricaoDaParcela_(descricao, i) {
+  var m = /\((\d+)\/(\d+)\)\s*$/.exec(String(descricao || ''));
+  if (!m || i === 0) return descricao;
+  var num = Number(m[1]) + i;
+  if (num > Number(m[2])) return descricao;
+  return String(descricao).replace(/\((\d+)\/(\d+)\)\s*$/, '(' + num + '/' + m[2] + ')');
+}
+
 /** Helper local: soma N meses a YYYY-MM. */
 function addMonthsToCompetencia_(yyyymm, n) {
   var parts = String(yyyymm).split('-').map(Number);
@@ -235,6 +257,21 @@ function deleteSerieForward_(params) {
     var idx = findRowIndex_(sh, toDelete[k]);
     if (idx !== -1) { sh.deleteRow(idx); deleted++; }
   }
+
+  // Recorrente encerrada: as linhas passadas que sobram deixam de ser série.
+  // Sem isso, extend_recorrentes clona a última delas e recria os meses
+  // excluídos no próximo login. Parcelado não é estendido, então fica como está.
+  if (target.serie_tipo === 'recorrente') {
+    for (var m = 0; m < rows.length; m++) {
+      if (String(rows[m].serie_id) === sid && String(rows[m][anchor]) < fromAnchor) {
+        update_({
+          table: tableName,
+          id: String(rows[m].id),
+          data: { serie_id: '', serie_tipo: '', parcela_num: 0, parcela_total: 0 },
+        });
+      }
+    }
+  }
   return { id: id, deleted: deleted, serie_id: sid };
 }
 
@@ -268,23 +305,43 @@ function updateSerieForward_(params) {
     var key = meta.propagable[p];
     if (Object.prototype.hasOwnProperty.call(fields, key)) safeFields[key] = fields[key];
   }
-  if (Object.keys(safeFields).length === 0) {
-    return update_({ table: tableName, id: id, data: fields });
-  }
-
   var anchor = meta.anchor;
   var sid = String(target.serie_id);
   var fromAnchor = String(target[anchor]);
+
+  // Nova âncora: a linha editada recebe a data/competência nova e as futuras
+  // mantêm a distância em meses a partir dela (dia novo, com clamp em mês curto).
+  var newAnchor = fields[anchor] ? String(fields[anchor]) : '';
+  var moveAnchor = newAnchor !== '' && newAnchor !== fromAnchor;
+
+  if (Object.keys(safeFields).length === 0 && !moveAnchor) {
+    return update_({ table: tableName, id: id, data: fields });
+  }
+
+  var targetMonth = fromAnchor.slice(0, 7);
   var ids = [];
+  var offsets = {};
   for (var j = 0; j < rows.length; j++) {
     if (String(rows[j].serie_id) === sid && String(rows[j][anchor]) >= fromAnchor) {
-      ids.push(String(rows[j].id));
+      var rid = String(rows[j].id);
+      ids.push(rid);
+      offsets[rid] = monthsBetween_(targetMonth, String(rows[j][anchor]).slice(0, 7));
     }
   }
   var updated = 0;
   for (var k = 0; k < ids.length; k++) {
+    var patch = {};
+    for (var key2 in safeFields) patch[key2] = safeFields[key2];
+    if (moveAnchor) {
+      if (anchor === 'data') {
+        patch.data = shiftDateMonth_(newAnchor, offsets[ids[k]]);
+        patch.competencia = patch.data.slice(0, 7);
+      } else {
+        patch.competencia = addMonthsToCompetencia_(newAnchor, offsets[ids[k]]);
+      }
+    }
     try {
-      update_({ table: tableName, id: ids[k], data: safeFields });
+      update_({ table: tableName, id: ids[k], data: patch });
       updated++;
     } catch (e) { /* skip linha problemática mas continua o lote */ }
   }

@@ -1,5 +1,6 @@
 import type { Pessoa } from '../api/types'
 import type { ParsedFatura } from '../lib/parsers/itau-fatura'
+import { calcularDataLinha, type ModoData } from '../lib/dataImportacao.ts'
 
 /**
  * Estado e transições da tela de Importar fatura. Sai de um pacote de
@@ -9,6 +10,8 @@ import type { ParsedFatura } from '../lib/parsers/itau-fatura'
 
 export type LineState = {
   data: string
+  // Data crua do parser ('' se ausente): permite recalcular `data` ao trocar o modo.
+  data_compra: string
   descricao: string
   categoria: string
   valor_input: string
@@ -49,6 +52,7 @@ export interface ImportarState {
   rawLines: string[]
   lines: LineState[]
   saveResult: SaveResult | null
+  dateMode: ModoData
 }
 
 export const initialImportarState: ImportarState = {
@@ -58,6 +62,7 @@ export const initialImportarState: ImportarState = {
   rawLines: [],
   lines: [],
   saveResult: null,
+  dateMode: 'mes',
 }
 
 export type ImportarAction =
@@ -67,6 +72,7 @@ export type ImportarAction =
   | { type: 'UPDATE_LINE'; index: number; patch: Partial<LineState> }
   | { type: 'TOGGLE_ALL'; selected: boolean }
   | { type: 'SET_DUPE_FLAGS'; dupeIndexes: number[] }
+  | { type: 'SET_DATE_MODE'; modo: ModoData; competencia: string }
   | { type: 'SAVE_START' }
   | { type: 'SAVE_OK'; result: SaveResult }
   | { type: 'SAVE_FAIL'; error: string }
@@ -103,6 +109,22 @@ export function importarReducer(state: ImportarState, action: ImportarAction): I
         ),
       }
     }
+    case 'SET_DATE_MODE':
+      // Datas mudaram: flags de duplicada ficam obsoletas (a página refaz a checagem).
+      // Ex-duplicadas voltam marcadas; desmarcação manual é preservada.
+      return {
+        ...state,
+        dateMode: action.modo,
+        lines: state.lines.map((l) => ({
+          ...l,
+          data: calcularDataLinha(action.modo, action.competencia, {
+            data_compra: l.data_compra,
+            parcela_num: l.parser_parcela_num,
+          }),
+          dupe: false,
+          selected: l.dupe ? true : l.selected,
+        })),
+      }
     case 'SAVE_START':
       return { ...state, phase: 'saving', error: null }
     case 'SAVE_OK':
@@ -110,6 +132,6 @@ export function importarReducer(state: ImportarState, action: ImportarAction): I
     case 'SAVE_FAIL':
       return { ...state, phase: 'review', error: action.error }
     case 'RESET':
-      return initialImportarState
+      return { ...initialImportarState, dateMode: state.dateMode }
   }
 }

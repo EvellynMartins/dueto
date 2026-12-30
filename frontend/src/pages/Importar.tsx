@@ -1,8 +1,9 @@
-import { useMemo, useReducer, useState } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { batchCreate, createSerieParcelado, createSerieRecorrente, lancamentos as lancamentosApi, type WhoamiData } from '../api/client'
-import type { CreatePayload, LancamentoRow, Pessoa } from '../api/types'
+import type { CreatePayload, Pessoa } from '../api/types'
 import { useAutoCategorias } from '../hooks/useAutoCategorias'
 import { useCategorias } from '../hooks/useCategorias'
+import { calcularDataLinha, mesesCobertos, type ModoData } from '../lib/dataImportacao'
 import { acharDuplicadas } from '../lib/dedupe'
 import { formatBRL, formatCompetenciaBR, formatDateBR, parseBRL } from '../lib/format'
 import { extractPdfLinesWithMeta, getLastExtractionDebug } from '../lib/parsers/pdf-extract'
@@ -28,14 +29,14 @@ function inferPessoaFromTitular(titular: string, fallback: Pessoa): Pessoa {
 
 interface Props {
   me: WhoamiData | null
-  /** Mês selecionado no app (YYYY-MM): os lançamentos da fatura entram nele (dia 1º),
-   *  não no mês do vencimento. */
+  /** Mês selecionado no app (YYYY-MM): no modo 'mes' os lançamentos entram nele (dia 1º),
+   *  não no mês do vencimento; no modo 'compra' ele só serve de reserva p/ linha sem data. */
   competencia: string
 }
 
 export function ImportarPage({ me, competencia }: Props) {
   const [state, dispatch] = useReducer(importarReducer, initialImportarState)
-  const { phase, error, parsed, rawLines, lines, saveResult } = state
+  const { phase, error, parsed, rawLines, lines, saveResult, dateMode } = state
   const [showOnlyDupes, setShowOnlyDupes] = useState(false)
   // Banco selecionado no dropdown. 'auto' = roda detectBank() pelas linhas
   // extraídas e decide; específico = ignora detecção e usa o parser pedido.
@@ -75,8 +76,7 @@ export function ImportarPage({ me, competencia }: Props) {
       if (result.transactions.length === 0) {
         throw new Error(`Nenhuma transação encontrada — o PDF parece não ser uma fatura ${BANKS[bank].label}.`)
       }
-      // Data dos lançamentos = dia 1º do mês selecionado no app (editável por linha).
-      const dataLanc = `${competencia}-01`
+      // Data de cada linha segue o modo escolhido (mês selecionado ou data da compra); editável por linha.
       // Prefill de pagador/dono baseado no TITULAR da fatura, não no usuário
       // logado. Importar a fatura da Evellyn estando logado como Bam é caso
       // comum — sem isso, dono ficaria errado pra todas as linhas.
@@ -87,7 +87,8 @@ export function ImportarPage({ me, competencia }: Props) {
           ? `${tx.descricao} (${tx.parcela_num}/${tx.parcela_total})`
           : tx.descricao
         return {
-          data: dataLanc,
+          data: calcularDataLinha(dateMode, competencia, { data_compra: tx.data_compra, parcela_num: tx.parcela_num }),
+          data_compra: tx.data_compra,
           descricao: descTxt,
           // Pré-categoriza se houver mapping aprendido (não-bloqueante; user
           // pode trocar antes de salvar).
@@ -113,39 +114,37 @@ export function ImportarPage({ me, competencia }: Props) {
       })
       dispatch({ type: 'PARSE_OK', rawLines, parsed: result, lines: initial })
 
-      // Dedupe assíncrono: busca lançamentos da competência do vencimento
-      // (e da anterior, pra cobrir casos onde a data da compra é mês passado),
-      // monta um set de chaves data+valor+descricao, e marca as linhas batidas.
       // Não bloqueia o usuário — se falhar, o import segue sem dedupe.
-      try {
-        const comp = competencia
-        const compAnterior = comp ? shiftCompetencia(comp, -1) : ''
-        const lookups: Promise<LancamentoRow[]>[] = []
-        if (comp) lookups.push(lancamentosApi.list({ competencia: comp }))
-        if (compAnterior) lookups.push(lancamentosApi.list({ competencia: compAnterior }))
-        const existing = (await Promise.all(lookups)).flat()
-        const dupeIdx = acharDuplicadas(
-          initial.map((l) => ({ data: l.data, valor: parseBRL(l.valor_input), temParcela: !!l.parser_parcela_num })),
-          existing,
-        )
-        if (dupeIdx.length > 0) {
-          dispatch({ type: 'SET_DUPE_FLAGS', dupeIndexes: dupeIdx })
-        }
-      } catch {
-        // Silenciar — dedupe é melhor-esforço; lookup pode falhar transient.
-      }
+      await verificarDuplicadas(initial)
     } catch (err) {
       dispatch({ type: 'PARSE_FAIL', error: (err as Error).message })
     }
   }
 
-  function shiftCompetencia(yyyymm: string, delta: number): string {
-    const [yStr, mStr] = yyyymm.split('-')
-    let y = Number(yStr), m = Number(mStr) + delta
-    while (m <= 0) { m += 12; y -= 1 }
-    while (m > 12) { m -= 12; y += 1 }
-    return `${y}-${String(m).padStart(2, '0')}`
+  // Busca lançamentos de cada mês coberto pelas datas das linhas e marca as batidas.
+  // Melhor-esforço: falha transitória de rede não impede o import.
+  async function verificarDuplicadas(ls: LineState[]) {
+    try {
+      const meses = mesesCobertos(ls.map((l) => l.data))
+      const existing = (await Promise.all(meses.map((m) => lancamentosApi.list({ competencia: m })))).flat()
+      const dupeIdx = acharDuplicadas(
+        ls.map((l) => ({ data: l.data, valor: parseBRL(l.valor_input), temParcela: !!l.parser_parcela_num })),
+        existing,
+      )
+      if (dupeIdx.length > 0) dispatch({ type: 'SET_DUPE_FLAGS', dupeIndexes: dupeIdx })
+    } catch {
+      // Silenciar — dedupe é melhor-esforço.
+    }
   }
+
+  // Trocar o modo recalcula as datas (reducer); aqui só refazemos a checagem.
+  // O ref evita repetir a que o onFile já fez ao parsear com o modo atual.
+  const modoChecado = useRef<ModoData>(dateMode)
+  useEffect(() => {
+    if (phase !== 'review' || modoChecado.current === dateMode) return
+    modoChecado.current = dateMode
+    void verificarDuplicadas(lines)
+  }, [dateMode, phase])
 
   const selectedLines = lines.filter((l) => l.selected)
   const total = selectedLines.reduce((s, l) => s + parseBRL(l.valor_input), 0)
@@ -360,9 +359,31 @@ export function ImportarPage({ me, competencia }: Props) {
           <div className="card">
             <p>
               Fatura {bankUsed && <span className="muted-light">({BANKS[bankUsed].label})</span>}: <strong>{parsed.meta.titular || (bankUsed ? BANKS[bankUsed].label : '—')}</strong>
-              {parsed.meta.vencimento && <> · venc <strong>{formatDateBR(parsed.meta.vencimento)}</strong></>} · lançando em <strong>{formatCompetenciaBR(competencia, 'long')}</strong>
+              {parsed.meta.vencimento && <> · venc <strong>{formatDateBR(parsed.meta.vencimento)}</strong></>} · lançando {dateMode === 'mes' ? <>em <strong>{formatCompetenciaBR(competencia, 'long')}</strong></> : <strong>nas datas da compra</strong>}
               {parsed.meta.total > 0 && <> · total fatura <strong>{formatBRL(parsed.meta.total)}</strong></>}
             </p>
+            <fieldset style={{ border: 'none', padding: 0, margin: '0.5rem 0' }} disabled={phase === 'saving'}>
+              <legend className="muted" style={{ padding: 0 }}>Data dos lançamentos</legend>
+              <label style={{ display: 'block' }}>
+                <input
+                  type="radio"
+                  name="modo-data"
+                  checked={dateMode === 'mes'}
+                  onChange={() => dispatch({ type: 'SET_DATE_MODE', modo: 'mes', competencia })}
+                /> Mês selecionado (dia 1º de {formatCompetenciaBR(competencia, 'long')})
+              </label>
+              <label style={{ display: 'block' }}>
+                <input
+                  type="radio"
+                  name="modo-data"
+                  checked={dateMode === 'compra'}
+                  onChange={() => dispatch({ type: 'SET_DATE_MODE', modo: 'compra', competencia })}
+                /> Data da compra na fatura
+              </label>
+              <span className="muted-light" style={{ fontSize: '0.78rem' }}>
+                Parcelas usam o dia da compra nos meses seguintes. Trocar a opção refaz as datas de todas as linhas.
+              </span>
+            </fieldset>
             {parsed.meta.titular && (
               <p className="muted-light" style={{ fontSize: '0.78rem', margin: '0.25rem 0 0' }}>
                 Pagador e dono pré-preenchidos como <strong>{inferPessoaFromTitular(parsed.meta.titular, (me?.nome as Pessoa) || 'Bam')}</strong> (titular da fatura). Confira em cada linha.

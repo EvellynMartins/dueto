@@ -7,6 +7,7 @@ import { parseBRL } from '../src/lib/format.ts'
 import { camposDespesa, contarSerie, executarEmLote, planejarExclusao, validarPatchDespesa } from '../src/lib/emMassa.ts'
 import { importarReducer, initialImportarState } from '../src/pages/importarReducer.ts'
 import { calcularDataLinha, mesesCobertos, somarMesesMantendoDia } from '../src/lib/dataImportacao.ts'
+import { crc16, gerarPixCopiaECola, normalizarChavePix } from '../src/lib/pix.ts'
 import { parseNubankFatura } from '../src/lib/parsers/nubank-fatura.ts'
 
 const casos = []
@@ -172,6 +173,25 @@ caso('em massa: lote segue após falha e reporta progresso e falhas', async () =
   assert.equal(r.ok, 2)
   assert.deepEqual(r.falhas.map((x) => [x.item, x.erro]), [[2, 'boom']])
   assert.deepEqual(prog[prog.length - 1], [3, 3])
+})
+
+caso('pix: CRC16/CCITT-FALSE confere com o vetor padrão', () => {
+  assert.equal(crc16('123456789'), '29B1')
+})
+caso('pix: payload tem estrutura, valor e CRC corretos', () => {
+  const p = gerarPixCopiaECola({ chave: '123.456.789-09', valor: 1234.5, nome: 'Evellyn Araújo', cidade: 'São Paulo' })
+  assert.ok(p.startsWith('00020101021126'))
+  assert.ok(p.includes('0014br.gov.bcb.pix0111' + '12345678909'))
+  assert.ok(p.includes('54071234.50'))
+  assert.ok(p.includes('5914EVELLYN ARAUJO'))
+  assert.ok(p.includes('6009SAO PAULO'))
+  assert.equal(p.slice(-4), crc16(p.slice(0, -4)))
+})
+caso('pix: normaliza chave e rejeita valor inválido', () => {
+  assert.equal(normalizarChavePix('+55 (11) 91234-5678'), '+5511912345678')
+  assert.equal(normalizarChavePix(' a@b.com '), 'a@b.com')
+  assert.throws(() => gerarPixCopiaECola({ chave: 'a@b.com', valor: 0, nome: 'X' }))
+  assert.throws(() => gerarPixCopiaECola({ chave: '', valor: 5, nome: 'X' }))
 })
 
 let f = 0

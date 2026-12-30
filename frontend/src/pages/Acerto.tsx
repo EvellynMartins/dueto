@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useDialog } from '../hooks/useDialog'
-import { acertosPagos, closeShare, getShare, lancamentos, reopenShare } from '../api/client'
-import type { AcertoPagoRow, LancamentoRow, Pessoa, ShareData } from '../api/types'
+import { acertosPagos, closeShare, getShare, lancamentos, pessoas, reopenShare } from '../api/client'
+import type { AcertoPagoRow, LancamentoRow, Pessoa, PessoaRow, ShareData } from '../api/types'
 import { todayISO } from '../lib/competencia'
 import { calcularRateios, entraNoAcerto } from '../lib/acerto'
+import { gerarPixCopiaECola } from '../lib/pix'
 import { formatBRL, formatCompetenciaBR, formatDateBR, parseBRL } from '../lib/format'
 
 interface Props {
@@ -18,6 +19,8 @@ export function AcertoPage({ competencia }: Props) {
   const [share, setShare] = useState<ShareData | null>(null)
   const [rows, setRows] = useState<LancamentoRow[]>([])
   const [pagos, setPagos] = useState<AcertoPagoRow[]>([])
+  const [pessoasRows, setPessoasRows] = useState<PessoaRow[]>([])
+  const [pixCopiado, setPixCopiado] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   type Acao = 'fechar' | 'reabrir' | 'pagar' | { remover: string }
@@ -30,13 +33,16 @@ export function AcertoPage({ competencia }: Props) {
   function fetchAll() {
     setLoading(true)
     setError(null)
+    setPixCopiado(null)
     return Promise.all([
       getShare(competencia),
       lancamentos.list({ competencia }),
       acertosPagos.list({ competencia }),
+      pessoas.list(),
     ])
-      .then(([s, ls, ps]) => {
+      .then(([s, ls, ps, pes]) => {
         setShare(s)
+        setPessoasRows(pes)
         ls = ls.filter(entraNoAcerto)
         ls.sort((a, b) => (b.data || '').localeCompare(a.data || ''))
         setRows(ls)
@@ -176,6 +182,20 @@ export function AcertoPage({ competencia }: Props) {
     await registrarPagamento(valor)
   }
 
+  const pixChave = (credor && pessoasRows.find((p) => p.nome === credor)?.pix_chave?.trim()) || ''
+
+  async function copiarPix() {
+    if (!credor || !pixChave || valorAcerto <= 0) return
+    setActionError(null)
+    try {
+      const codigo = gerarPixCopiaECola({ chave: pixChave, valor: valorAcerto, nome: credor })
+      await navigator.clipboard.writeText(codigo)
+      setPixCopiado(codigo)
+    } catch (err) {
+      setActionError((err as Error).message)
+    }
+  }
+
   async function removerPago(p: AcertoPagoRow) {
     const ok = await confirmar(
       'Remover pagamento?',
@@ -233,7 +253,22 @@ export function AcertoPage({ competencia }: Props) {
                 <button type="button" className={'btn btn-primary' + (acao === 'pagar' ? ' btn-busy' : '')} disabled={working} aria-busy={acao === 'pagar'} onClick={marcarPago}>
                   {acao === 'pagar' ? <>{spin}Registrando…</> : 'Marcar como pago'}
                 </button>
+                {pixChave && (
+                  <button type="button" className="btn" disabled={working} onClick={copiarPix}>
+                    Copiar Pix de {formatBRL(valorAcerto)}
+                  </button>
+                )}
               </div>
+              {!pixChave && (
+                <p className="muted-light" style={{ fontSize: '0.78rem' }}>
+                  Para gerar o Pix, preencha a coluna <code>pix_chave</code> de {credor} na aba <code>pessoas</code> da planilha.
+                </p>
+              )}
+              {pixCopiado && (
+                <p className="muted-light" style={{ fontSize: '0.78rem', wordBreak: 'break-all' }} role="status">
+                  Pix copiado — cole no app do banco e confira o valor e o nome de {credor}. Depois volte e toque em “Marcar como pago”.
+                </p>
+              )}
             </>
           ) : (
             <p className="acerto-final muted">

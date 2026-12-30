@@ -24,7 +24,7 @@ Gera `.ambiente-teste/` (ignorada pelo git) com:
    - Substitua o conteúdo de `Code.gs` por `Codigo.gs` do kit.
    - Configurações do projeto → marque "Mostrar arquivo de manifesto" e cole `appsscript.json`.
 2. **Client ID de teste** (https://console.cloud.google.com/apis/credentials): crie um projeto novo "Dueto Teste", tela de consentimento Externo, adicione seus e-mails em Test users. Crie "ID do cliente OAuth → Aplicativo da Web" com origem `http://localhost:5173`.
-3. **Bootstrap**: crie arquivo `Bootstrap.gs` com o conteúdo do kit, troque o Client ID, execute `_bootstrap`, autorize e apague o arquivo.
+3. **Bootstrap**: crie arquivo `Bootstrap.gs` com o conteúdo do kit, troque o Client ID, execute `bootstrapTeste`, autorize e apague o arquivo.
 4. **Implantar → Nova implantação → Aplicativo da Web**, executar como você, acesso "Qualquer pessoa". Copie a URL `/exec`.
 5. Na aba `pessoas` da planilha, preencha a coluna `email` de Bam e Evellyn (ou só a sua conta, para testar).
 6. `frontend/.env.local`:

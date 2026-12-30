@@ -28,8 +28,8 @@ writeFileSync(tokenFile, token + '\n')
 
 writeFileSync(
   join(saida, 'Bootstrap.gs'),
-  `// Cole como arquivo NOVO no Apps Script de TESTE, rode _bootstrap() uma vez e apague.
-function _bootstrap() {
+  `// Cole como arquivo NOVO no Apps Script de TESTE, rode bootstrapTeste() uma vez e apague.
+function bootstrapTeste() {
   setOAuthClientId('COLE_AQUI_O_CLIENT_ID_DE_TESTE.apps.googleusercontent.com');
   setServiceToken('${token}');
   initSchema();

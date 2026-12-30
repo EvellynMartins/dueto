@@ -9,14 +9,18 @@ import {
   type WhoamiData,
 } from '../api/client'
 import type { LancamentoRow, Pessoa, ShareData } from '../api/types'
+import { BulkBar } from '../components/BulkBar'
+import { BulkEditDespesas } from '../components/BulkEditDespesas'
 import { EntityList } from '../components/EntityList'
 import type { GlobalFilters } from '../components/Filters'
 import { useAutoCategorias } from '../hooks/useAutoCategorias'
 import { useCategorias } from '../hooks/useCategorias'
 import { useCrudForm } from '../hooks/useCrudForm'
 import { useDialog } from '../hooks/useDialog'
+import { useSelecao } from '../hooks/useSelecao'
 import { competenciaFromDate, todayISO } from '../lib/competencia'
 import { formatBRL, formatCompetenciaBR, formatDateBR, parseBRL } from '../lib/format'
+import { camposDespesa, contarSerie, executarEmLote, planejarExclusao, validarPatchDespesa, type LinhaSelecionada, type PatchDespesa } from '../lib/emMassa'
 import { lancamentoWeight } from '../lib/rateio'
 
 interface Props {
@@ -24,6 +28,8 @@ interface Props {
   filters: GlobalFilters
   me: WhoamiData | null
 }
+
+const rowId = (r: LancamentoRow) => r.id
 
 type Repeticao = 'unico' | 'parcelado' | 'recorrente'
 
@@ -323,6 +329,88 @@ export function DespesasPage({ competencia, filters, me }: Props) {
     }
   }
 
+  // ---- Seleção múltipla: editar / excluir em massa ----------------------
+  const sel = useSelecao(filtered, rowId)
+  const [bulkEditOpen, setBulkEditOpen] = useState(false)
+  const [progresso, setProgresso] = useState<{ feitos: number; total: number } | null>(null)
+  const ocupado = progresso !== null
+
+  function sairSelecao() {
+    sel.setAtivo(false)
+    setBulkEditOpen(false)
+  }
+
+  function relatarFalhas(falhas: { erro: string }[], total: number, verbo: string) {
+    if (falhas.length > 0) {
+      setActionError(`${falhas.length} de ${total} não foram ${verbo}: ${falhas[0].erro}`)
+    }
+  }
+
+  async function excluirEmMassa() {
+    setActionError(null)
+    const marcados = sel.marcados
+    const porId = new Map(marcados.map((r) => [r.id, r]))
+    const linhas: LinhaSelecionada[] = marcados.map((r) => ({ id: r.id, serie_id: r.serie_id || '', ancora: r.data }))
+    const nSerie = contarSerie(linhas)
+    let incluirFuturas = false
+    if (nSerie > 0) {
+      const escolha = await openDialog<'marcadas' | 'futuras'>({
+        title: `Excluir ${marcados.length} lançamento${marcados.length === 1 ? '' : 's'}?`,
+        message: <>{nSerie} {nSerie === 1 ? 'é parcela ou recorrente' : 'são parcelas ou recorrentes'}. Você pode excluir só as marcadas ou também as futuras dessas séries. Não pode ser desfeito.</>,
+        choices: [
+          { label: 'Só as marcadas', value: 'marcadas', danger: true },
+          { label: 'Marcadas + futuras das séries', value: 'futuras', danger: true },
+        ],
+      })
+      if (escolha === null) return
+      incluirFuturas = escolha === 'futuras'
+    } else {
+      const ok = await openDialog<boolean>({
+        title: `Excluir ${marcados.length} lançamento${marcados.length === 1 ? '' : 's'}?`,
+        message: <>Isso não pode ser desfeito.</>,
+        choices: [{ label: 'Excluir', value: true, danger: true }, { label: 'Cancelar', value: false }],
+      })
+      if (!ok) return
+    }
+    const alvos = planejarExclusao(linhas, incluirFuturas)
+    setProgresso({ feitos: 0, total: alvos.length })
+    const res = await executarEmLote(
+      alvos,
+      async (a) => {
+        const r = porId.get(a.id)
+        if (a.scope === 'this' && !r?.serie_id) await lancamentos.remove(a.id)
+        else await deleteSerieForward('lancamentos', a.id, a.scope)
+      },
+      (feitos, total) => setProgresso({ feitos, total }),
+    )
+    setProgresso(null)
+    await fetchList()
+    relatarFalhas(res.falhas, alvos.length, 'excluídas')
+  }
+
+  async function editarEmMassa(patch: PatchDespesa) {
+    setActionError(null)
+    const erro = validarPatchDespesa(patch)
+    if (erro) { setActionError(erro); return }
+    const alvos = sel.marcados
+      .map((r) => ({ r, campos: camposDespesa(r, patch) }))
+      .filter((x) => Object.keys(x.campos).length > 0)
+    if (alvos.length === 0) { setBulkEditOpen(false); return }
+    setProgresso({ feitos: 0, total: alvos.length })
+    const res = await executarEmLote(
+      alvos,
+      async ({ r, campos }) => {
+        if (r.serie_id) await updateSerieForward('lancamentos', r.id, 'this', campos)
+        else await lancamentos.update(r.id, campos)
+      },
+      (feitos, total) => setProgresso({ feitos, total }),
+    )
+    setProgresso(null)
+    await fetchList()
+    if (res.falhas.length === 0) setBulkEditOpen(false)
+    relatarFalhas(res.falhas, alvos.length, 'alteradas')
+  }
+
   const totalDespesas = filtered.reduce((s, r) => s + (Number(r.valor) || 0) * weight(r), 0)
   const totalConjuntas = filtered
     .filter((r) => r.tipo === 'conjunto')
@@ -352,7 +440,15 @@ export function DespesasPage({ competencia, filters, me }: Props) {
           >
             Importar
           </button>
-          <button type="button" className="btn btn-primary" onClick={toggleNew}>
+          <button
+            type="button"
+            className={'btn' + (sel.ativo ? ' btn-active' : '')}
+            onClick={() => { if (sel.ativo) sairSelecao(); else { closeForm(); sel.setAtivo(true) } }}
+            title="Selecionar várias linhas para editar ou excluir"
+          >
+            {sel.ativo ? 'Cancelar seleção' : 'Selecionar'}
+          </button>
+          <button type="button" className="btn btn-primary" onClick={toggleNew} disabled={sel.ativo}>
             {formOpen ? '× Fechar' : '+ Novo'}
           </button>
         </div>
@@ -364,6 +460,15 @@ export function DespesasPage({ competencia, filters, me }: Props) {
 
       {actionError && <p className="error-msg" role="alert">{actionError}</p>}
 
+      {sel.ativo && bulkEditOpen && (
+        <BulkEditDespesas
+          categorias={despesaCats.map((c) => c.nome)}
+          ocupado={ocupado}
+          onAplicar={editarEmMassa}
+          onCancelar={() => setBulkEditOpen(false)}
+        />
+      )}
+
       <EntityList
         busyKey={deletingId}
         loading={loading}
@@ -373,6 +478,7 @@ export function DespesasPage({ competencia, filters, me }: Props) {
         itemKey={(r) => r.id}
         onEdit={editFromRow}
         onDelete={remove}
+        selecao={{ ativo: sel.ativo, isMarcado: sel.isMarcado, alternar: sel.alternar }}
         renderAfterRow={(r) => (formOpen && form.id === r.id ? renderForm() : null)}
         renderRow={(r) => (
           <>
@@ -399,6 +505,20 @@ export function DespesasPage({ competencia, filters, me }: Props) {
           </>
         )}
       />
+
+      {sel.ativo && (
+        <BulkBar
+          total={sel.marcados.length}
+          visiveis={filtered.length}
+          ocupado={ocupado}
+          progresso={progresso}
+          onMarcarTodas={sel.marcarTodas}
+          onLimpar={sel.limpar}
+          onEditar={() => setBulkEditOpen(true)}
+          onExcluir={excluirEmMassa}
+          onSair={sairSelecao}
+        />
+      )}
 
       {dialog}
     </section>

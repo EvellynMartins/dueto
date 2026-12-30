@@ -8,10 +8,14 @@ import {
   type WhoamiData,
 } from '../api/client'
 import type { Pessoa, ReceitaRow } from '../api/types'
+import { BulkBar } from '../components/BulkBar'
+import { BulkEditReceitas, type PatchReceita } from '../components/BulkEditReceitas'
 import { EntityList } from '../components/EntityList'
 import type { GlobalFilters } from '../components/Filters'
 import { useCrudForm } from '../hooks/useCrudForm'
 import { useDialog } from '../hooks/useDialog'
+import { useSelecao } from '../hooks/useSelecao'
+import { contarSerie, executarEmLote, planejarExclusao, type LinhaSelecionada } from '../lib/emMassa'
 import { formatBRL, formatCompetenciaBR, parseBRL } from '../lib/format'
 
 interface Props {
@@ -255,6 +259,86 @@ export function ReceitasPage({ competencia, filters, me }: Props) {
     }
   }
 
+  // ---- Seleção múltipla: editar / excluir em massa ----------------------
+  const sel = useSelecao(filtered, (r: ReceitaRow) => r.id)
+  const [bulkEditOpen, setBulkEditOpen] = useState(false)
+  const [progresso, setProgresso] = useState<{ feitos: number; total: number } | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const ocupado = progresso !== null
+
+  function sairSelecao() {
+    sel.setAtivo(false)
+    setBulkEditOpen(false)
+  }
+
+  function relatarFalhas(falhas: { erro: string }[], total: number, verbo: string) {
+    if (falhas.length > 0) setActionError(`${falhas.length} de ${total} não foram ${verbo}: ${falhas[0].erro}`)
+  }
+
+  async function excluirEmMassa() {
+    setActionError(null)
+    const marcados = sel.marcados
+    const porId = new Map(marcados.map((r) => [r.id, r]))
+    const linhas: LinhaSelecionada[] = marcados.map((r) => ({ id: r.id, serie_id: r.serie_id || '', ancora: r.competencia }))
+    const nSerie = contarSerie(linhas)
+    let incluirFuturas = false
+    if (nSerie > 0) {
+      const escolha = await openDialog<'marcadas' | 'futuras'>({
+        title: `Excluir ${marcados.length} receita${marcados.length === 1 ? '' : 's'}?`,
+        message: <>{nSerie} {nSerie === 1 ? 'é parcela ou recorrente' : 'são parcelas ou recorrentes'}. Você pode excluir só as marcadas ou também as futuras dessas séries. Não pode ser desfeito.</>,
+        choices: [
+          { label: 'Só as marcadas', value: 'marcadas', danger: true },
+          { label: 'Marcadas + futuras das séries', value: 'futuras', danger: true },
+        ],
+      })
+      if (escolha === null) return
+      incluirFuturas = escolha === 'futuras'
+    } else {
+      const ok = await openDialog<boolean>({
+        title: `Excluir ${marcados.length} receita${marcados.length === 1 ? '' : 's'}?`,
+        message: <>Isso não pode ser desfeito.</>,
+        choices: [{ label: 'Excluir', value: true, danger: true }, { label: 'Cancelar', value: false }],
+      })
+      if (!ok) return
+    }
+    const alvos = planejarExclusao(linhas, incluirFuturas)
+    setProgresso({ feitos: 0, total: alvos.length })
+    const res = await executarEmLote(
+      alvos,
+      async (a) => {
+        const r = porId.get(a.id)
+        if (a.scope === 'this' && !r?.serie_id) await receitas.remove(a.id)
+        else await deleteSerieForward('receitas', a.id, a.scope)
+      },
+      (feitos, total) => setProgresso({ feitos, total }),
+    )
+    setProgresso(null)
+    await fetchList()
+    relatarFalhas(res.falhas, alvos.length, 'excluídas')
+  }
+
+  async function editarEmMassa(patch: PatchReceita) {
+    setActionError(null)
+    if (patch.competencia !== undefined && !/^\d{4}-\d{2}$/.test(patch.competencia)) {
+      setActionError('Competência inválida.')
+      return
+    }
+    const alvos = sel.marcados
+    setProgresso({ feitos: 0, total: alvos.length })
+    const res = await executarEmLote(
+      alvos,
+      async (r) => {
+        if (r.serie_id) await updateSerieForward('receitas', r.id, 'this', patch)
+        else await receitas.update(r.id, patch)
+      },
+      (feitos, total) => setProgresso({ feitos, total }),
+    )
+    setProgresso(null)
+    await fetchList()
+    if (res.falhas.length === 0) setBulkEditOpen(false)
+    relatarFalhas(res.falhas, alvos.length, 'alteradas')
+  }
+
   const total = filtered.reduce((s, r) => s + (Number(r.valor) || 0), 0)
   const totalShare = filtered.filter((r) => r.conta_para_share).reduce((s, r) => s + (Number(r.valor) || 0), 0)
 
@@ -268,13 +352,29 @@ export function ReceitasPage({ competencia, filters, me }: Props) {
             <span className="muted-light">(conta pro share {formatBRL(totalShare)})</span>
           </p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={toggleNew}>
-          {formOpen ? '× Fechar' : '+ Nova'}
-        </button>
+        <div style={{ display: 'flex', gap: '0.4rem' }}>
+          <button
+            type="button"
+            className={'btn' + (sel.ativo ? ' btn-active' : '')}
+            onClick={() => { if (sel.ativo) sairSelecao(); else { closeForm(); sel.setAtivo(true) } }}
+            title="Selecionar várias linhas para editar ou excluir"
+          >
+            {sel.ativo ? 'Cancelar seleção' : 'Selecionar'}
+          </button>
+          <button type="button" className="btn btn-primary" onClick={toggleNew} disabled={sel.ativo}>
+            {formOpen ? '× Fechar' : '+ Nova'}
+          </button>
+        </div>
       </header>
 
       {/* Form de CRIAÇÃO no topo. Edição inline via renderAfterRow. */}
       {formOpen && !form.id && renderForm()}
+
+      {actionError && <p className="error-msg" role="alert">{actionError}</p>}
+
+      {sel.ativo && bulkEditOpen && (
+        <BulkEditReceitas ocupado={ocupado} onAplicar={editarEmMassa} onCancelar={() => setBulkEditOpen(false)} />
+      )}
 
       <EntityList
         loading={loading}
@@ -284,6 +384,7 @@ export function ReceitasPage({ competencia, filters, me }: Props) {
         itemKey={(r) => r.id}
         onEdit={editFromRow}
         onDelete={remove}
+        selecao={{ ativo: sel.ativo, isMarcado: sel.isMarcado, alternar: sel.alternar }}
         renderAfterRow={(r) => (formOpen && form.id === r.id ? renderForm() : null)}
         renderRow={(r) => (
           <>
@@ -308,6 +409,20 @@ export function ReceitasPage({ competencia, filters, me }: Props) {
           </>
         )}
       />
+
+      {sel.ativo && (
+        <BulkBar
+          total={sel.marcados.length}
+          visiveis={filtered.length}
+          ocupado={ocupado}
+          progresso={progresso}
+          onMarcarTodas={sel.marcarTodas}
+          onLimpar={sel.limpar}
+          onEditar={() => setBulkEditOpen(true)}
+          onExcluir={excluirEmMassa}
+          onSair={sairSelecao}
+        />
+      )}
 
       {dialog}
     </section>

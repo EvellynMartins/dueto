@@ -22,6 +22,8 @@ interface Props<T> {
   deleteAriaLabel?: string
   /** chave do item com ação em andamento (ex.: excluindo) — fica esmaecido e desabilitado */
   busyKey?: string | null
+  /** Seleção múltipla opcional. Com `ativo`, a linha vira marcável (sem abrir edição) e o × some. */
+  selecao?: { ativo: boolean; isMarcado: (item: T) => boolean; alternar: (item: T) => void }
 }
 
 export function EntityList<T>({
@@ -36,7 +38,9 @@ export function EntityList<T>({
   onDelete,
   deleteAriaLabel = 'Excluir',
   busyKey = null,
+  selecao,
 }: Props<T>) {
+  const sel = selecao?.ativo ? selecao : null
   return (
     <>
       {loading && <p className="muted" role="status"><span className="spinner" aria-hidden="true" />Carregando…</p>}
@@ -47,17 +51,29 @@ export function EntityList<T>({
         {items.map((item) => (
           <Fragment key={itemKey(item)}>
             <li className={'row' + (busyKey != null && busyKey === itemKey(item) ? ' row-busy' : '')} aria-busy={busyKey != null && busyKey === itemKey(item)}>
-              <button type="button" className="row-main" onClick={() => onEdit(item)}>
+              {sel && (
+                <label className="row-check">
+                  <input
+                    type="checkbox"
+                    checked={sel.isMarcado(item)}
+                    onChange={() => sel.alternar(item)}
+                    aria-label="Selecionar"
+                  />
+                </label>
+              )}
+              <button type="button" className="row-main" onClick={() => (sel ? sel.alternar(item) : onEdit(item))}>
                 {renderRow(item)}
               </button>
-              <button
-                type="button"
-                className="row-del"
-                onClick={() => onDelete(item)}
-                aria-label={deleteAriaLabel}
-              >
-                ×
-              </button>
+              {!sel && (
+                <button
+                  type="button"
+                  className="row-del"
+                  onClick={() => onDelete(item)}
+                  aria-label={deleteAriaLabel}
+                >
+                  ×
+                </button>
+              )}
             </li>
             {renderAfterRow?.(item)}
           </Fragment>

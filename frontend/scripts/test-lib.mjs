@@ -4,6 +4,7 @@ import { calcularRateios, entraNoAcerto } from '../src/lib/acerto.ts'
 import { acharDuplicadas } from '../src/lib/dedupe.ts'
 import { calcularAnalise } from '../src/lib/analiseInvest.ts'
 import { parseBRL } from '../src/lib/format.ts'
+import { camposDespesa, contarSerie, executarEmLote, planejarExclusao, validarPatchDespesa } from '../src/lib/emMassa.ts'
 import { importarReducer, initialImportarState } from '../src/pages/importarReducer.ts'
 import { calcularDataLinha, mesesCobertos, somarMesesMantendoDia } from '../src/lib/dataImportacao.ts'
 import { parseNubankFatura } from '../src/lib/parsers/nubank-fatura.ts'
@@ -139,7 +140,41 @@ caso('reducer: RESET preserva o modo de data escolhido', () => {
   assert.equal(importarReducer(c, { type: 'RESET' }).dateMode, 'compra')
 })
 
+const LS = (id, serie_id, ancora) => ({ id, serie_id, ancora })
+caso('em massa: exclusão sem futuras é "this" em todas, na ordem', () => {
+  const r = planejarExclusao([LS('a', 'S', '2026-12-10'), LS('b', '', '2026-12-01'), LS('c', 'S', '2026-11-10')], false)
+  assert.deepEqual(r, [{ id: 'a', scope: 'this' }, { id: 'b', scope: 'this' }, { id: 'c', scope: 'this' }])
+})
+caso('em massa: com futuras, 1 forward por série (a mais antiga) e standalone vira this', () => {
+  const ls = [LS('a', 'S', '2026-12-10'), LS('b', 'S', '2026-11-10'), LS('c', '', '2026-12-01')]
+  assert.deepEqual(planejarExclusao(ls, true), [{ id: 'b', scope: 'forward' }, { id: 'c', scope: 'this' }])
+  assert.equal(contarSerie(ls), 2)
+})
+caso('em massa: tipo individual sem dono e data fora do formato são recusados', () => {
+  assert.equal(typeof validarPatchDespesa({ tipo: 'individual' }), 'string')
+  assert.equal(validarPatchDespesa({ tipo: 'individual', dono: 'Bam' }), null)
+  assert.equal(typeof validarPatchDespesa({ data: '24/11/2026' }), 'string')
+  assert.equal(validarPatchDespesa({ categoria: 'Mercado' }), null)
+})
+caso('em massa: tipo conjunto limpa o dono; dono é ignorado em linha conjunta', () => {
+  assert.deepEqual(camposDespesa({ tipo: 'individual', dono: 'Bam' }, { tipo: 'conjunto' }), { tipo: 'conjunto', dono: '' })
+  assert.deepEqual(camposDespesa({ tipo: 'conjunto', dono: '' }, { dono: 'Evellyn' }), {})
+})
+caso('em massa: mudar data atualiza a competência junto', () => {
+  assert.deepEqual(
+    camposDespesa({ tipo: 'individual', dono: 'Bam' }, { dono: 'Evellyn', data: '2026-12-24' }),
+    { dono: 'Evellyn', data: '2026-12-24', competencia: '2026-12' },
+  )
+})
+caso('em massa: lote segue após falha e reporta progresso e falhas', async () => {
+  const prog = []
+  const r = await executarEmLote([1, 2, 3], async (n) => { if (n === 2) throw new Error('boom') }, (a, b) => prog.push([a, b]))
+  assert.equal(r.ok, 2)
+  assert.deepEqual(r.falhas.map((x) => [x.item, x.erro]), [[2, 'boom']])
+  assert.deepEqual(prog[prog.length - 1], [3, 3])
+})
+
 let f = 0
-for (const [n, fn] of casos) { try { fn(); console.log('ok   ', n) } catch (e) { f++; console.log('FALHA', n, '\n     ', e.message.split('\n')[0]) } }
+for (const [n, fn] of casos) { try { await fn(); console.log('ok   ', n) } catch (e) { f++; console.log('FALHA', n, '\n     ', e.message.split('\n')[0]) } }
 console.log(f ? `\n${f} falha(s)` : `\n${casos.length}/${casos.length} passaram`)
 process.exit(f ? 1 : 0)

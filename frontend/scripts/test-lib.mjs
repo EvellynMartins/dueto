@@ -4,6 +4,8 @@ import { calcularRateios, entraNoAcerto } from '../src/lib/acerto.ts'
 import { acharDuplicadas } from '../src/lib/dedupe.ts'
 import { calcularAnalise } from '../src/lib/analiseInvest.ts'
 import { parseBRL } from '../src/lib/format.ts'
+import { importarReducer, initialImportarState } from '../src/pages/importarReducer.ts'
+import { calcularDataLinha, mesesCobertos, somarMesesMantendoDia } from '../src/lib/dataImportacao.ts'
 import { parseNubankFatura } from '../src/lib/parsers/nubank-fatura.ts'
 
 const casos = []
@@ -91,6 +93,50 @@ caso('nubank: estorno e pagamentos não viram lançamento; meta traz estornos e 
   assert.equal(r.meta.totalCompras, 3520.04)
   assert.equal(r.transactions[2].valor, 20.8)
   assert.equal(r.transactions[0].data_compra, '2026-11-24')
+})
+
+caso('data import: modo mes usa dia 1º do mês selecionado', () => {
+  assert.equal(calcularDataLinha('mes', '2026-12', { data_compra: '2026-11-24' }), '2026-12-01')
+})
+caso('data import: modo compra à vista usa a data da compra', () => {
+  assert.equal(calcularDataLinha('compra', '2026-12', { data_compra: '2026-11-24' }), '2026-11-24')
+})
+caso('data import: parcela 4/N desloca 3 meses mantendo o dia (vira o ano)', () => {
+  assert.equal(calcularDataLinha('compra', '2026-12', { data_compra: '2026-11-24', parcela_num: 4 }), '2027-02-24')
+})
+caso('data import: parcela 1 não desloca', () => {
+  assert.equal(calcularDataLinha('compra', '2026-12', { data_compra: '2026-11-24', parcela_num: 1 }), '2026-11-24')
+})
+caso('data import: sem data_compra cai no dia 1º do mês selecionado', () => {
+  assert.equal(calcularDataLinha('compra', '2026-12', { data_compra: '' }), '2026-12-01')
+})
+caso('data import: dia 31 em mês curto faz clamp (bissexto inclusive)', () => {
+  assert.equal(somarMesesMantendoDia('2026-10-31', 4), '2027-02-28')
+  assert.equal(somarMesesMantendoDia('2027-10-31', 4), '2028-02-29')
+})
+caso('data import: meses cobertos são únicos, ordenados e ignoram vazio', () => {
+  assert.deepEqual(mesesCobertos(['2026-11-24', '2027-02-24', '2026-11-03', '']), ['2026-11', '2027-02'])
+})
+
+const LN = (o) => ({ data: '2026-12-01', data_compra: '2026-11-24', selected: true, dupe: false, ...o })
+const estadoRev = (lines) => ({ ...initialImportarState, phase: 'review', lines })
+caso('reducer: SET_DATE_MODE recalcula as datas conforme o modo', () => {
+  const st = estadoRev([LN({}), LN({ parser_parcela_num: 4 }), LN({ data_compra: '' })])
+  const c = importarReducer(st, { type: 'SET_DATE_MODE', modo: 'compra', competencia: '2026-12' })
+  assert.equal(c.dateMode, 'compra')
+  assert.deepEqual(c.lines.map((l) => l.data), ['2026-11-24', '2027-02-24', '2026-12-01'])
+  const m = importarReducer(c, { type: 'SET_DATE_MODE', modo: 'mes', competencia: '2026-12' })
+  assert.deepEqual(m.lines.map((l) => l.data), ['2026-12-01', '2026-12-01', '2026-12-01'])
+})
+caso('reducer: SET_DATE_MODE limpa dupe, remarca ex-duplicadas e mantém desmarcação manual', () => {
+  const st = estadoRev([LN({ dupe: true, selected: false }), LN({ selected: false })])
+  const r = importarReducer(st, { type: 'SET_DATE_MODE', modo: 'compra', competencia: '2026-12' })
+  assert.deepEqual([r.lines[0].dupe, r.lines[0].selected], [false, true])
+  assert.deepEqual([r.lines[1].dupe, r.lines[1].selected], [false, false])
+})
+caso('reducer: RESET preserva o modo de data escolhido', () => {
+  const c = importarReducer(estadoRev([LN({})]), { type: 'SET_DATE_MODE', modo: 'compra', competencia: '2026-12' })
+  assert.equal(importarReducer(c, { type: 'RESET' }).dateMode, 'compra')
 })
 
 let f = 0

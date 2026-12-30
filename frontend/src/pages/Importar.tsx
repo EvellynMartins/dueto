@@ -19,14 +19,6 @@ import { importarReducer, initialImportarState, type LineState } from './importa
  * Se quiser estender (terceiros, mudança de apelido), adicionar uma coluna
  * `aliases` na tabela `pessoas` e plugar aqui.
  */
-/** Dia do vencimento aplicado ao mês `comp` (YYYY-MM), com clamp no fim do mês. */
-function dataNoMes(comp: string, vencISO: string): string {
-  const [y, m] = comp.split('-').map(Number)
-  const ultimo = new Date(y, m, 0).getDate()
-  const dia = Math.min(Number(vencISO.slice(8, 10)) || 1, ultimo)
-  return `${comp}-${String(dia).padStart(2, '0')}`
-}
-
 function inferPessoaFromTitular(titular: string, fallback: Pessoa): Pessoa {
   if (!titular) return fallback
   if (/\bevellyn\b|\beve\b/i.test(titular)) return 'Evellyn'
@@ -36,7 +28,7 @@ function inferPessoaFromTitular(titular: string, fallback: Pessoa): Pessoa {
 
 interface Props {
   me: WhoamiData | null
-  /** Mês selecionado no app (YYYY-MM): os lançamentos da fatura entram nele,
+  /** Mês selecionado no app (YYYY-MM): os lançamentos da fatura entram nele (dia 1º),
    *  não no mês do vencimento. */
   competencia: string
 }
@@ -83,10 +75,8 @@ export function ImportarPage({ me, competencia }: Props) {
       if (result.transactions.length === 0) {
         throw new Error(`Nenhuma transação encontrada — o PDF parece não ser uma fatura ${BANKS[bank].label}.`)
       }
-      const venc = result.meta.vencimento || ''
-      // Data dos lançamentos = mês selecionado no app. Mantém o dia do vencimento
-      // (limitado ao último dia do mês); editável por linha.
-      const dataLanc = dataNoMes(competencia, venc)
+      // Data dos lançamentos = dia 1º do mês selecionado no app (editável por linha).
+      const dataLanc = `${competencia}-01`
       // Prefill de pagador/dono baseado no TITULAR da fatura, não no usuário
       // logado. Importar a fatura da Evellyn estando logado como Bam é caso
       // comum — sem isso, dono ficaria errado pra todas as linhas.

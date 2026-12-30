@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches-ignore: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # Node 24 executa os .ts das libs nos testes sem transpilar.
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+      - name: Instalar
+        working-directory: frontend
+        run: npm ci
+      - name: Typecheck
+        working-directory: frontend
+        run: npm run lint
+      - name: Testes das libs
+        working-directory: frontend
+        run: node scripts/test-lib.mjs
+      - name: Testes do backend
+        run: node backend/test-series.mjs
+      - name: Build (smoke)
+        working-directory: frontend
+        env:
+          VITE_API_URL: https://example.invalid/exec
+          VITE_GOOGLE_CLIENT_ID: ci.apps.googleusercontent.com
+        run: npm run build

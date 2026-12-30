@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
+import { EnvBadge } from './components/EnvBadge'
 import './index.css'
 
 // Auto-reload silencioso quando o service worker novo assume controle.
@@ -22,5 +23,6 @@ if ('serviceWorker' in navigator) {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />
+    <EnvBadge />
   </React.StrictMode>,
 )

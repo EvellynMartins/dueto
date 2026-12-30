@@ -38,3 +38,18 @@ Gera `.ambiente-teste/` (ignorada pelo git) com:
 
 - `{URL}?action=ping` responde `{"ok":true,...}`.
 - Os testes `backend/qa-e2e.mjs` apagam dados: rode só com a URL de teste (`VITE_API_URL`, `API_TOKEN` = conteúdo de `service-token.txt`).
+
+## Migração do histórico (original → V2)
+
+`backend/migrar-historico.mjs` copia **lançamentos** e **receitas** da planilha original para a V2. Não altera a origem.
+
+1. Exporte a origem para um JSON `{ "lancamentos": [...], "receitas": [...] }` (objetos por coluna ou o `values` do Google Sheets, cabeçalho na 1ª linha). Não commite esse arquivo (dados pessoais).
+2. Ensaie no ambiente de **teste** primeiro. Dry-run é o padrão:
+   ```powershell
+   $env:VITE_API_URL = "<URL /exec do destino>"; $env:API_TOKEN = "<SERVICE_TOKEN do destino>"
+   node backend/migrar-historico.mjs origem.json
+   node backend/migrar-historico.mjs origem.json --aplicar
+   ```
+3. O relatório mostra, por tabela: linhas na origem, já existentes no destino, rejeitadas (com o motivo) e a migrar com a soma em R$. Confira a soma contra a planilha original antes de aplicar.
+4. É idempotente: rodar de novo não duplica. Compras idênticas legítimas (mesmo dia, valor e descrição) são preservadas.
+5. Normaliza datas `dd/mm/aaaa`, valores `R$ 1.234,56` e competências `mm/aaaa`. Séries (parcelado/recorrente) mantêm `serie_id`, `parcela_num` e `parcela_total`.

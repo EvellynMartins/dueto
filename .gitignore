@@ -33,3 +33,6 @@ backend/_bootstrap.js
 # PDFs/CSVs reais usados pra calibrar parsers de fatura — contêm dados
 # sensíveis (CPF, número de cartão, valores). Nunca commitar.
 samples/
+
+# Kit do ambiente de teste (contém service token de teste)
+.ambiente-teste/

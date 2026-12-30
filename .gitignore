@@ -39,3 +39,6 @@ samples/
 
 # Kit da V2 em produção (contém service token)
 .ambiente-prod/
+
+# Histórico financeiro REAL (dados pessoais; repositório é público) — NUNCA commitar
+dados-historicos/

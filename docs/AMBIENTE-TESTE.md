@@ -41,9 +41,9 @@ Gera `.ambiente-teste/` (ignorada pelo git) com:
 
 ## Migração do histórico (original → V2)
 
-`backend/migrar-historico.mjs` copia **lançamentos** e **receitas** da planilha original para a V2. Não altera a origem.
+`backend/migrar-historico.mjs` copia o histórico da planilha original para a V2: **lançamentos, receitas, investimentos_saldos, investimentos_movimentos, orcamento, acertos_pagos, share_mensal e auto_categorias**. Só migra as tabelas presentes no JSON. Não altera a origem.
 
-1. Exporte a origem para um JSON `{ "lancamentos": [...], "receitas": [...] }` (objetos por coluna ou o `values` do Google Sheets, cabeçalho na 1ª linha). Não commite esse arquivo (dados pessoais).
+1. Exporte a origem para um JSON `{ "lancamentos": [...], "receitas": [...], "investimentos_saldos": [...], ... }` (objetos por coluna ou o `values` do Google Sheets, cabeçalho na 1ª linha). Não commite esse arquivo (dados pessoais).
 2. Ensaie no ambiente de **teste** primeiro. Dry-run é o padrão:
    ```powershell
    $env:VITE_API_URL = "<URL /exec do destino>"; $env:API_TOKEN = "<SERVICE_TOKEN do destino>"

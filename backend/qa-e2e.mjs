@@ -73,8 +73,18 @@ console.log('\n--- PR1: ping ---')
 const p = await get('ping')
 check('PR1.ping ok', p.ok === true && typeof p.data.ts === 'number')
 
-const pBad = await fetch(`${API}?action=ping`).then(r => r.json())
-check('PR1.ping sem token = 401-style', pBad.ok === false && pBad.error === 'unauthorized')
+// ping é público por desenho (checa conectividade antes do login); o resto exige token.
+const pPub = await fetch(`${API}?action=ping`).then(r => r.json())
+check('PR1.ping sem token é público', pPub.ok === true)
+
+const lBad = await fetch(`${API}?action=list&table=categorias`).then(r => r.json())
+check('PR1.list sem token = unauthorized', lBad.ok === false && lBad.error === 'unauthorized')
+
+const lBadPost = await fetch(API, {
+  method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+  body: JSON.stringify({ action: 'list', table: 'categorias', id_token: 'invalido' }),
+}).then(r => r.json())
+check('PR1.list por POST com token inválido = recusado', lBadPost.ok === false)
 
 // ---------- PR2: schema/CRUD ----------
 console.log('\n--- PR2: schema + CRUD ---')

@@ -78,8 +78,8 @@ export function AcertoPage({ competencia }: Props) {
       Evellyn: r2(pago.Evellyn - devido.Evellyn),
     }
     const saldo = {
-      Bam: r2(saldoBruto.Bam - liquidados.bamPagouParaEvellyn + liquidados.evellynPagouParaBam),
-      Evellyn: r2(saldoBruto.Evellyn - liquidados.evellynPagouParaBam + liquidados.bamPagouParaEvellyn),
+      Bam: r2(saldoBruto.Bam - liquidados.evellynPagouParaBam + liquidados.bamPagouParaEvellyn),
+      Evellyn: r2(saldoBruto.Evellyn - liquidados.bamPagouParaEvellyn + liquidados.evellynPagouParaBam),
     }
     return {
       pago: { Bam: r2(pago.Bam), Evellyn: r2(pago.Evellyn) },

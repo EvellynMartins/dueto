@@ -6,6 +6,10 @@ import { VitePWA } from 'vite-plugin-pwa'
 // Local e em deploy custom domain: '/'.
 const base = process.env.BASE_PATH ?? '/'
 
+// Ambiente: 'hml' (homologação) ou vazio (dev/produção). Muda nome, cor e id do
+// manifest para que o app de HML se instale separado do de produção.
+const isHml = process.env.VITE_APP_ENV === 'hml'
+
 export default defineConfig({
   base,
   plugins: [
@@ -14,10 +18,11 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'],
       manifest: {
-        name: 'Dueto — Finanças do casal',
-        short_name: 'Dueto',
+        id: base,
+        name: isHml ? 'Dueto HML — Homologação' : 'Dueto — Finanças do casal',
+        short_name: isHml ? 'Dueto HML' : 'Dueto',
         description: 'Liberdade financeira conquistada em conjunto',
-        theme_color: '#0a0a0a',
+        theme_color: isHml ? '#7c3aed' : '#0a0a0a',
         background_color: '#0a0a0a',
         display: 'standalone',
         lang: 'pt-BR',
@@ -39,6 +44,9 @@ export default defineConfig({
         skipWaiting: true,
         clientsClaim: true,
         cleanupOutdatedCaches: true,
+        // A HML é servida em /hml/ dentro do escopo da produção. Sem isso o SW
+        // de produção devolveria o index.html dele para a navegação da HML.
+        navigateFallbackDenylist: [/\/hml\//],
       },
     }),
   ],

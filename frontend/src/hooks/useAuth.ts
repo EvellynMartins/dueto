@@ -16,7 +16,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
  * porque a autorização real está no backend.
  */
 
-const STORAGE_KEY = 'dueto.session'
+import { envKey } from '../lib/storageKey'
+
+const STORAGE_KEY = envKey('dueto.session')
 const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined
 
 export interface AuthSession {

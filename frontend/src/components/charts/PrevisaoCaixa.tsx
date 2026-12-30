@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { envKey } from '../../lib/storageKey'
 import {
   CartesianGrid,
   Line,
@@ -27,7 +28,7 @@ interface Props {
 // Chave do localStorage por pessoa: filtro casal/Bam/Evellyn pode ter saldo
 // inicial diferente (cada um digita o que tem na conta dele). Default 0.
 function lsKey(pessoa: PessoaFiltro): string {
-  return `dueto:saldoInicial:${pessoa}`
+  return envKey(`dueto:saldoInicial:${pessoa}`)
 }
 
 function readSaldoInicial(pessoa: PessoaFiltro): number {

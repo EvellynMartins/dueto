@@ -899,3 +899,30 @@ code {
   /* No mobile o summary longo come espaço — esconder e deixar o badge falar. */
   .filters-global .filter-summary { display: none; }
 }
+
+/* ========== Seleção múltipla (ações em massa) ======================== */
+.row-check {
+  display: flex;
+  align-items: center;
+  padding: 0 0.25rem 0 0.9rem;
+  cursor: pointer;
+}
+.row-check input { width: 1.1rem; height: 1.1rem; accent-color: var(--accent); }
+.bulk-bar {
+  position: sticky;
+  bottom: 0.5rem;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.75rem 0;
+  padding: 0.6rem 0.75rem;
+  background: var(--bg-card);
+  border: 1px solid var(--accent);
+  border-radius: 0.75rem;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+.bulk-count { flex: 1 1 auto; font-weight: 600; min-width: 8rem; }
+.bulk-danger { color: var(--danger); border-color: var(--danger); }
+.bulk-edit label { display: flex; flex-direction: column; gap: 0.2rem; }

@@ -3,7 +3,8 @@
  *
  * Convenções:
  * - Content-Type: text/plain (evita preflight CORS — Apps Script não configura CORS).
- * - Auth: id_token (JWT do Google) vai no body/query em cada request. O backend
+ * - Auth: id_token (JWT do Google) vai no CORPO (POST) em cada request autenticada;
+ *   nunca na URL. O backend
  *   valida assinatura via tokeninfo + checa email contra allowlist em /pessoas.
  * - Resposta: {ok:true, data} | {ok:false, error}.
  */
@@ -71,15 +72,20 @@ async function fetchTransient(input: string, init?: RequestInit): Promise<Respon
   }
 }
 
-/** GET de baixo nível — usado por list/get.
+/** Leitura de baixo nível — usado por list/get/share/whoami/ping.
+ *  Só o ping (sem token) vai por GET. Toda ação autenticada vai por POST com o
+ *  id_token no CORPO: token em query string ficaria em histórico, logs de proxy
+ *  e referrer. O backend já aceita qualquer action via doPost (readParams_ mescla
+ *  body e query), então não depende de publicar o Apps Script.
  *  `cache: 'no-store'` força bypass do HTTP cache do navegador. Apps Script
  *  Web App nem sempre devolve Cache-Control: no-store, e sem isso o Chrome
- *  pode reusar a resposta GET por heurística — causando leitura stale logo
+ *  pode reusar a resposta por heurística — causando leitura stale logo
  *  após um update (sintoma: edita descrição em Despesas, Acerto continua
  *  mostrando descrição antiga até refresh forçado). */
 async function apiGet<T>(action: string, params: Record<string, string> = {}): Promise<T> {
+  if (action !== 'ping') return apiPost<T>(action, params)
   const { url } = assertConfigured()
-  const qs = new URLSearchParams({ action, ...authParams(action), ...params })
+  const qs = new URLSearchParams({ action, ...params })
   return withRetry(async () => {
     const res = await fetchTransient(`${url}?${qs.toString()}`, { method: 'GET', cache: 'no-store' })
     return unwrap<T>(res)

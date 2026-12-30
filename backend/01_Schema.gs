@@ -81,12 +81,15 @@ const SCHEMA = {
   pessoas: {
     // email = Gmail do usuário, usado pelo backend pra allowlist do OAuth.
     // Preencher manualmente na planilha após initSchema. Sem email = sem acesso.
-    columns: ['id', 'nome', 'cor', 'email'],
+    // pix_chave = chave Pix de quem recebe (CPF/CNPJ só dígitos, e-mail, +55DDDNÚMERO
+    // ou chave aleatória). Usada pra gerar o Pix copia-e-cola na aba Acerto.
+    columns: ['id', 'nome', 'cor', 'email', 'pix_chave'],
     required: ['nome'],
     validators: {
       nome: V.enum(PESSOAS_VALIDAS),
       cor: V.stringRequired,
       email: V.stringOptional,
+      pix_chave: V.stringOptional,
     },
   },
   categorias: {

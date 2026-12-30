@@ -16,6 +16,7 @@
  *  06_Share.gs      — share YTD + close/reopen
  *  07_InitSchema.gs — initSchema() one-shot pra criar abas e seed
  *  08_Auth.gs       — verifyIdToken (OAuth Google) + service_token (scripts)
+ *  09_Resumo.gs     — resumo quinzenal por e-mail (gatilho, Gemini, MailApp)
  */
 
 const PUBLIC_ACTIONS = new Set([

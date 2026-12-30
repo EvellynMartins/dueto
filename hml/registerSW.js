@@ -1,0 +1,1 @@
+if('serviceWorker' in navigator) {window.addEventListener('load', () => {navigator.serviceWorker.register('/dueto/hml/sw.js', { scope: '/dueto/hml/' })})}

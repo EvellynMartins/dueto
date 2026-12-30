@@ -4,6 +4,7 @@ import { calcularRateios, entraNoAcerto } from '../src/lib/acerto.ts'
 import { acharDuplicadas } from '../src/lib/dedupe.ts'
 import { calcularAnalise } from '../src/lib/analiseInvest.ts'
 import { parseBRL } from '../src/lib/format.ts'
+import { parseNubankFatura } from '../src/lib/parsers/nubank-fatura.ts'
 
 const casos = []
 const caso = (n, f) => casos.push([n, f])
@@ -57,6 +58,39 @@ caso('invest: saldo zero (resgate total) conta como saldo final 0', () => {
   const a = calcularAnalise([S('2025-12-31', 1000), S('2026-12-31', 0)], [M('2026-10-01', 'resgate', 1100)], '2026-01-01', '2026-12-31')
   assert.equal(a.saldoFinal, 0)
   assert.equal(a.rendimento, 100)
+})
+
+const NU = [
+  'Data de vencimento: 04 JAN 2027',
+  'Total a pagar R$ 1.031,70',
+  'EVELLYN MARTINS DOS REIS',
+  'TRANSAÇÕES DE 24 NOV A 25 DEZ',
+  'Evellyn M Reis R$ 3.520,04',
+  '24 NOV •••• 0883 Shopee *Loja - Parcela 4/4 R$ 64,20',
+  '01 DEZ Estorno de "Amazon Digital"',
+  '−R$ 28,49',
+  'Estorno referente a compra em Amazon Digital, de valor R$ 28,49, realizada',
+  'em 30 de Novembro de 2026',
+  '02 DEZ •••• 0883 Promofarma - Parcela 1/5 R$ 41,66',
+  '10 DEZ •••• 0883 Anthropic',
+  'R$ 20,80',
+  'BRL 20.00 = USD 3.52',
+  'Pagamentos -R$ 100,00',
+  '09 DEZ Pagamento em 09 DEZ −R$ 25,00',
+  'Em cumprimento à regulação do Banco Central',
+]
+caso('nubank: parcela N/M vira campos e sai da descrição', () => {
+  const t = parseNubankFatura(NU.map((text) => ({ text }))).transactions
+  assert.deepEqual([t[0].descricao, t[0].parcela_num, t[0].parcela_total], ['Shopee *Loja', 4, 4])
+  assert.deepEqual([t[1].descricao, t[1].parcela_num, t[1].parcela_total], ['Promofarma', 1, 5])
+})
+caso('nubank: estorno e pagamentos não viram lançamento; meta traz estornos e total de compras', () => {
+  const r = parseNubankFatura(NU.map((text) => ({ text })))
+  assert.equal(r.transactions.length, 3)
+  assert.equal(r.meta.estornos, 28.49)
+  assert.equal(r.meta.totalCompras, 3520.04)
+  assert.equal(r.transactions[2].valor, 20.8)
+  assert.equal(r.transactions[0].data_compra, '2026-11-24')
 })
 
 let f = 0

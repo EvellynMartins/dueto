@@ -32,6 +32,11 @@ export interface FaturaMeta {
   total: number
   /** Nome do titular do cartão, se o parser conseguir extrair. */
   titular: string
+  /** Soma das compras do cartão no período (quando a fatura informa). É o que a
+   *  soma das linhas deve bater — o `total` pode incluir saldo anterior/pagamentos. */
+  totalCompras?: number
+  /** Estornos/créditos do período já abatidos do total, sem linha própria. */
+  estornos?: number
 }
 
 export interface ParsedFatura {

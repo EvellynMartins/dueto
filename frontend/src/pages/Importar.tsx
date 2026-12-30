@@ -96,7 +96,9 @@ export function ImportarPage({ me }: Props) {
           // Se o parser detectou parcela, pré-marca como parcelado com total
           // de parcelas restantes (parcela_total - parcela_num + 1) — assim
           // o import cria essa parcela + as próximas N que ainda não vieram.
-          repeticao: detectouParcela ? 'parcelado' : 'unico',
+          // Última parcela (restam 0 futuras): lançamento único — "parcelado"
+          // exige ≥2 e travava o Salvar da fatura inteira.
+          repeticao: detectouParcela && tx.parcela_total! - tx.parcela_num! >= 1 ? 'parcelado' : 'unico',
           parcelas: detectouParcela
             ? Math.max(1, (tx.parcela_total! - tx.parcela_num! + 1))
             : 2,
@@ -355,9 +357,16 @@ export function ImportarPage({ me }: Props) {
             )}
             <p className="muted">
               {selectedLines.length}/{lines.length} selecionado{selectedLines.length === 1 ? '' : 's'} · soma {formatBRL(total)}
-              {Math.abs(total - parsed.meta.total) > 0.05 && parsed.meta.total > 0 && (
-                <span className="muted-light"> (≠ total da fatura — confere)</span>
-              )}
+              {(() => {
+                const ref = parsed.meta.totalCompras ?? parsed.meta.total
+                const estornos = parsed.meta.estornos ?? 0
+                if (!(ref > 0) || Math.abs(total - estornos - ref) <= 0.05) {
+                  return estornos > 0
+                    ? <span className="muted-light"> (confere com o total de compras {formatBRL(ref)}; estorno de {formatBRL(estornos)} já abatido nele, sem linha)</span>
+                    : null
+                }
+                return <span className="muted-light"> (≠ total {parsed.meta.totalCompras ? 'de compras' : 'da fatura'} {formatBRL(ref)} — confere)</span>
+              })()}
               {dupeCount > 0 && (
                 <> · <span className="muted-light">{dupeCount} duplicada{dupeCount === 1 ? '' : 's'} (desmarcadas por padrão)</span></>
               )}

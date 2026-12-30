@@ -106,6 +106,10 @@ export function parseNubankFatura(input: LineInput[]): ParsedFatura {
   const lines = input.map((l) => ({ ...l, text: l.text.trim() }))
   const meta = extractMeta(lines)
   const txs: FaturaTransaction[] = []
+  // Estornos ("Estorno de ...", valor negativo) abatem o total do cartão, mas a
+  // compra original não está nesta fatura — por isso não dá pra abater de uma linha.
+  let estornos = 0
+  let totalCompras = 0
 
   // Acha início do bloco de transações.
   let startIdx = -1
@@ -124,6 +128,11 @@ export function parseNubankFatura(input: LineInput[]): ParsedFatura {
     if (/^FATURA\s+\d{2}/i.test(raw)) continue
     if (/EMISS[AÃ]O E ENVIO/i.test(raw)) continue
     if (meta.titular && raw.toUpperCase() === meta.titular.toUpperCase()) continue
+
+    if (!totalCompras && txs.length === 0 && !current) {
+      const tc = raw.match(/^[A-Za-zÀ-ú][A-Za-zÀ-ú ]+\s+R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})$/)
+      if (tc) totalCompras = parseValorBR(tc[1])
+    }
 
     const dMatch = raw.match(RE_TX_START)
     if (dMatch) {
@@ -149,6 +158,7 @@ export function parseNubankFatura(input: LineInput[]): ParsedFatura {
       descricao = cleanDescricao(descricao)
 
       // Pula pagamentos (negativos) e linhas zeradas.
+      if (valor !== null && isNegative && /^Estorno\b/i.test(descricao)) estornos += valor
       if (valor !== null && (isNegative || valor <= 0)) continue
       // Defensivo: descrição "Pagamento em DD MMM" mesmo sem sinal negativo.
       if (/^Pagamento em\b/i.test(descricao)) continue
@@ -166,6 +176,7 @@ export function parseNubankFatura(input: LineInput[]): ParsedFatura {
       if (only) {
         const isNeg = only[1] === '-' || only[1] === '−'
         const v = parseValorBR(only[2])
+        if (isFinite(v) && v > 0 && isNeg && /^Estorno\b/i.test(current.descricao)) estornos += v
         if (isFinite(v) && v > 0 && !isNeg) {
           current.valor = v
           current.raw_line += ` | ${raw}`
@@ -182,5 +193,17 @@ export function parseNubankFatura(input: LineInput[]): ParsedFatura {
     // em compras internacionais). Skip — descrição da tx já tem o essencial.
   }
 
+  // "Loja - Parcela 2/5": vira parcela_num/total e sai da descrição (a UI
+  // reanexa "(N/M)"), igual ao Itaú. Habilita série parcelada + dedupe de parcela.
+  for (const t of txs) {
+    const pm = t.descricao.match(/\s*-?\s*Parcela\s+(\d+)\s*\/\s*(\d+)\s*$/i)
+    if (pm && Number(pm[2]) > 1 && Number(pm[1]) <= Number(pm[2])) {
+      t.parcela_num = Number(pm[1])
+      t.parcela_total = Number(pm[2])
+      t.descricao = t.descricao.slice(0, pm.index).trim()
+    }
+  }
+  if (totalCompras > 0) meta.totalCompras = totalCompras
+  if (estornos > 0) meta.estornos = Math.round(estornos * 100) / 100
   return { meta, transactions: txs }
 }

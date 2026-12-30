@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useDialog } from '../hooks/useDialog'
 import { acertosPagos, closeShare, getShare, lancamentos, reopenShare } from '../api/client'
 import type { AcertoPagoRow, LancamentoRow, Pessoa, ShareData } from '../api/types'
 import { todayISO } from '../lib/competencia'
@@ -19,12 +20,17 @@ export function AcertoPage({ competencia }: Props) {
   const [pagos, setPagos] = useState<AcertoPagoRow[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [working, setWorking] = useState(false)
+  type Acao = 'fechar' | 'reabrir' | 'pagar' | { remover: string }
+  const [acao, setAcao] = useState<Acao | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const { dialog, openDialog } = useDialog()
+  const working = acao !== null
+  const spin = <span className="spinner" aria-hidden="true" />
 
   function fetchAll() {
     setLoading(true)
     setError(null)
-    Promise.all([
+    return Promise.all([
       getShare(competencia),
       lancamentos.list({ competencia }),
       acertosPagos.list({ competencia }),
@@ -89,31 +95,40 @@ export function AcertoPage({ competencia }: Props) {
     }
   }, [rateios, liquidados])
 
-  async function fechar() {
-    if (!confirm('Fechar o mês ' + formatCompetenciaBR(competencia, 'long') + '? O share não vai mais recalcular se você inserir/editar receitas depois.')) return
-    setWorking(true)
+  async function confirmar(title: string, message: string, label: string, danger = false): Promise<boolean> {
+    const r = await openDialog<boolean>({
+      title,
+      message,
+      choices: [{ label, value: true, primary: !danger, danger }, { label: 'Cancelar', value: false }],
+    })
+    return r === true
+  }
+
+  async function executar(a: Acao, fn: () => Promise<void>) {
+    setActionError(null)
+    setAcao(a)
     try {
-      const s = await closeShare(competencia)
-      setShare(s)
+      await fn()
     } catch (err) {
-      alert('Erro: ' + (err as Error).message)
+      setActionError((err as Error).message)
     } finally {
-      setWorking(false)
+      setAcao(null)
     }
   }
 
+  async function fechar() {
+    const mes = formatCompetenciaBR(competencia, 'long')
+    if (!(await confirmar('Fechar ' + mes + '?', 'O share fica congelado: não recalcula mais se você inserir ou editar receitas depois. Dá para reabrir.', 'Fechar mês'))) return
+    await executar('fechar', async () => { setShare(await closeShare(competencia)) })
+  }
+
   async function reabrir() {
-    if (!confirm('Reabrir o mês ' + formatCompetenciaBR(competencia, 'long') + '? O share voltará a recalcular automaticamente com base nas receitas YTD.')) return
-    setWorking(true)
-    try {
+    const mes = formatCompetenciaBR(competencia, 'long')
+    if (!(await confirmar('Reabrir ' + mes + '?', 'O share volta a recalcular automaticamente com base nas receitas do ano até aqui.', 'Reabrir mês'))) return
+    await executar('reabrir', async () => {
       await reopenShare(competencia)
-      const s = await getShare(competencia)
-      setShare(s)
-    } catch (err) {
-      alert('Erro: ' + (err as Error).message)
-    } finally {
-      setWorking(false)
-    }
+      setShare(await getShare(competencia))
+    })
   }
 
   // Frase do saldo líquido (após liquidações)
@@ -121,20 +136,9 @@ export function AcertoPage({ competencia }: Props) {
   const valorAcerto = credor ? Math.abs(totais.saldo[credor]) : 0
   const devedor: Pessoa | null = credor === 'Bam' ? 'Evellyn' : credor === 'Evellyn' ? 'Bam' : null
 
-  async function marcarPago() {
-    if (!credor || !devedor || valorAcerto <= 0) return
-    const valorStr = prompt(
-      `Confirmar pagamento de ${devedor} → ${credor}\nValor sugerido: ${formatBRL(valorAcerto)}\n\nValor pago (deixe em branco para usar o sugerido):`,
-      '',
-    )
-    if (valorStr === null) return // cancel
-    const valor = valorStr.trim() === '' ? valorAcerto : parseBRL(valorStr)
-    if (!isFinite(valor) || valor <= 0) {
-      alert('Valor inválido.')
-      return
-    }
-    setWorking(true)
-    try {
+  async function registrarPagamento(valor: number) {
+    if (!credor || !devedor) return
+    await executar('pagar', async () => {
       await acertosPagos.create({
         data: todayISO(),
         competencia,
@@ -143,25 +147,47 @@ export function AcertoPage({ competencia }: Props) {
         valor,
         descricao: `Acerto de ${formatCompetenciaBR(competencia, 'long')}`,
       })
-      fetchAll()
-    } catch (err) {
-      alert('Erro: ' + (err as Error).message)
-    } finally {
-      setWorking(false)
+      await fetchAll()
+    })
+  }
+
+  async function marcarPago() {
+    if (!credor || !devedor || valorAcerto <= 0) return
+    setActionError(null)
+    const escolha = await openDialog<'total' | 'outro'>({
+      title: `Registrar pagamento de ${devedor} → ${credor}`,
+      message: <>Valor em aberto: <strong>{formatBRL(valorAcerto)}</strong>. Pagou o valor todo ou um valor diferente?</>,
+      choices: [
+        { label: `Pagou ${formatBRL(valorAcerto)}`, value: 'total', primary: true },
+        { label: 'Outro valor…', value: 'outro' },
+      ],
+    })
+    if (escolha === null) return
+    let valor = valorAcerto
+    if (escolha === 'outro') {
+      const str = prompt(`Valor pago por ${devedor} (em aberto: ${formatBRL(valorAcerto)}):`, '')
+      if (str === null) return
+      valor = parseBRL(str)
+      if (!isFinite(valor) || valor <= 0) {
+        setActionError('Valor inválido. Use um número maior que zero, por exemplo 150,00.')
+        return
+      }
     }
+    await registrarPagamento(valor)
   }
 
   async function removerPago(p: AcertoPagoRow) {
-    if (!confirm(`Remover o pagamento de ${formatBRL(Number(p.valor) || 0)} (${p.de} → ${p.para}) em ${formatDateBR(p.data)}?`)) return
-    setWorking(true)
-    try {
+    const ok = await confirmar(
+      'Remover pagamento?',
+      `${formatBRL(Number(p.valor) || 0)} (${p.de} → ${p.para}) em ${formatDateBR(p.data)}. O saldo do mês volta a considerar esse valor em aberto.`,
+      'Remover',
+      true,
+    )
+    if (!ok) return
+    await executar({ remover: p.id }, async () => {
       await acertosPagos.remove(p.id)
-      fetchAll()
-    } catch (err) {
-      alert('Erro: ' + (err as Error).message)
-    } finally {
-      setWorking(false)
-    }
+      await fetchAll()
+    })
   }
 
   return (
@@ -179,19 +205,20 @@ export function AcertoPage({ competencia }: Props) {
           </p>
         </div>
         {share && !share.fechado && (
-          <button type="button" className="btn btn-primary" disabled={working} onClick={fechar}>
-            {working ? 'Fechando…' : 'Fechar mês'}
+          <button type="button" className={'btn btn-primary' + (acao === 'fechar' ? ' btn-busy' : '')} disabled={working} aria-busy={acao === 'fechar'} onClick={fechar}>
+            {acao === 'fechar' ? <>{spin}Fechando…</> : 'Fechar mês'}
           </button>
         )}
         {share && share.fechado && (
-          <button type="button" className="btn" disabled={working} onClick={reabrir}>
-            {working ? '…' : 'Reabrir'}
+          <button type="button" className={'btn' + (acao === 'reabrir' ? ' btn-busy' : '')} disabled={working} aria-busy={acao === 'reabrir'} onClick={reabrir}>
+            {acao === 'reabrir' ? <>{spin}Reabrindo…</> : 'Reabrir'}
           </button>
         )}
       </header>
 
-      {loading && <p className="muted">Carregando…</p>}
-      {error && <p className="error-msg">Erro: {error}</p>}
+      {loading && <p className="muted" role="status">{spin}Carregando…</p>}
+      {error && <p className="error-msg" role="alert">Erro: {error}</p>}
+      {actionError && <p className="error-msg" role="alert">Não foi possível concluir: {actionError}</p>}
 
       {share && (
         <div className="card resumo">
@@ -203,8 +230,8 @@ export function AcertoPage({ competencia }: Props) {
                 <strong>{credor}</strong>.
               </p>
               <div className="form-actions" style={{ justifyContent: 'flex-start' }}>
-                <button type="button" className="btn btn-primary" disabled={working} onClick={marcarPago}>
-                  {working ? '…' : 'Marcar como pago'}
+                <button type="button" className={'btn btn-primary' + (acao === 'pagar' ? ' btn-busy' : '')} disabled={working} aria-busy={acao === 'pagar'} onClick={marcarPago}>
+                  {acao === 'pagar' ? <>{spin}Registrando…</> : 'Marcar como pago'}
                 </button>
               </div>
             </>
@@ -279,7 +306,7 @@ export function AcertoPage({ competencia }: Props) {
           <h3 style={{ marginTop: '1.5rem', marginBottom: '0.5rem' }}>Pagamentos registrados</h3>
           <ul className="rows">
             {pagos.map((p) => (
-              <li key={p.id} className="row">
+              <li key={p.id} className={'row' + (typeof acao === 'object' && acao?.remover === p.id ? ' row-busy' : '')}>
                 <div className="row-main">
                   <div className="row-top">
                     <strong>{p.de} → {p.para}</strong>
@@ -302,6 +329,7 @@ export function AcertoPage({ competencia }: Props) {
           </ul>
         </>
       )}
+      {dialog}
     </section>
   )
 }

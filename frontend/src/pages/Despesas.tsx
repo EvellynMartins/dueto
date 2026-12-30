@@ -67,7 +67,7 @@ export function DespesasPage({ competencia, filters, me }: Props) {
   function fetchList() {
     setLoading(true)
     setError(null)
-    Promise.all([
+    return Promise.all([
       lancamentos.list({ competencia }),
       getShare(competencia).catch(() => null),
     ])
@@ -271,7 +271,11 @@ export function DespesasPage({ competencia, filters, me }: Props) {
     })
   }
 
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+
   async function remove(r: LancamentoRow) {
+    setActionError(null)
     if (r.serie_id && r.serie_tipo) {
       // Linha de série → dialog 3 opções
       const scope = await openDialog<'this' | 'forward'>({
@@ -290,21 +294,32 @@ export function DespesasPage({ competencia, filters, me }: Props) {
         ],
       })
       if (scope === null) return
+      setDeletingId(r.id)
       try {
         await deleteSerieForward('lancamentos', r.id, scope)
-        fetchList()
+        await fetchList()
       } catch (err) {
-        alert('Erro ao excluir: ' + (err as Error).message)
+        setActionError('Não foi possível excluir: ' + (err as Error).message)
+      } finally {
+        setDeletingId(null)
       }
       return
     }
     // Linha standalone — confirm simples basta.
-    if (!confirm('Excluir esse lançamento?')) return
+    const ok = await openDialog<boolean>({
+      title: 'Excluir lançamento?',
+      message: <>{r.descricao} · {formatBRL(Number(r.valor) || 0)} em {formatDateBR(r.data)}. Isso não pode ser desfeito.</>,
+      choices: [{ label: 'Excluir', value: true, danger: true }, { label: 'Cancelar', value: false }],
+    })
+    if (!ok) return
+    setDeletingId(r.id)
     try {
       await lancamentos.remove(r.id)
-      fetchList()
+      await fetchList()
     } catch (err) {
-      alert('Erro ao excluir: ' + (err as Error).message)
+      setActionError('Não foi possível excluir: ' + (err as Error).message)
+    } finally {
+      setDeletingId(null)
     }
   }
 
@@ -347,7 +362,10 @@ export function DespesasPage({ competencia, filters, me }: Props) {
           via renderAfterRow pra ficar perto da linha clicada. */}
       {formOpen && !form.id && renderForm()}
 
+      {actionError && <p className="error-msg" role="alert">{actionError}</p>}
+
       <EntityList
+        busyKey={deletingId}
         loading={loading}
         error={error}
         emptyMsg={`Nenhum lançamento para ${formatCompetenciaBR(competencia, 'long')}.`}
@@ -586,7 +604,7 @@ export function DespesasPage({ competencia, filters, me }: Props) {
 
         <div className="form-actions">
           <button type="button" className="btn" onClick={closeForm} disabled={saving}>Cancelar</button>
-          <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Salvando…' : 'Salvar'}</button>
+          <button type="submit" className={'btn btn-primary' + (saving ? ' btn-busy' : '')} disabled={saving} aria-busy={saving}>{saving ? <><span className="spinner" aria-hidden="true" />Salvando…</> : 'Salvar'}</button>
         </div>
       </form>
     )

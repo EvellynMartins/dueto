@@ -93,3 +93,13 @@ function findRowIndex_(sh, id) {
   }
   return -1;
 }
+
+/**
+ * Grava várias linhas de uma vez (1 chamada ao Sheets em vez de N appendRow).
+ * appendRow custa ~0,3s por linha; num lote de 55 linhas isso eram ~20s.
+ * `arrays` = linhas já na ordem do header. Chamar dentro do withLock_.
+ */
+function appendRows_(sh, header, arrays) {
+  if (!arrays.length) return;
+  sh.getRange(sh.getLastRow() + 1, 1, arrays.length, header.length).setValues(arrays);
+}

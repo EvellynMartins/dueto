@@ -20,6 +20,8 @@ interface Props<T> {
   onEdit: (item: T) => void
   onDelete: (item: T) => void
   deleteAriaLabel?: string
+  /** chave do item com ação em andamento (ex.: excluindo) — fica esmaecido e desabilitado */
+  busyKey?: string | null
 }
 
 export function EntityList<T>({
@@ -33,17 +35,18 @@ export function EntityList<T>({
   onEdit,
   onDelete,
   deleteAriaLabel = 'Excluir',
+  busyKey = null,
 }: Props<T>) {
   return (
     <>
-      {loading && <p className="muted">Carregando…</p>}
+      {loading && <p className="muted" role="status"><span className="spinner" aria-hidden="true" />Carregando…</p>}
       {error && <p className="error-msg">Erro: {error}</p>}
       {!loading && !error && items.length === 0 && <p className="empty">{emptyMsg}</p>}
 
       <ul className="rows">
         {items.map((item) => (
           <Fragment key={itemKey(item)}>
-            <li className="row">
+            <li className={'row' + (busyKey != null && busyKey === itemKey(item) ? ' row-busy' : '')} aria-busy={busyKey != null && busyKey === itemKey(item)}>
               <button type="button" className="row-main" onClick={() => onEdit(item)}>
                 {renderRow(item)}
               </button>

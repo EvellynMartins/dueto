@@ -165,8 +165,11 @@ export function ImportarPage({ me, competencia }: Props) {
   const anyRecorrente = lines.filter((l) => l.selected && l.repeticao === 'recorrente').length
   const allReady = selectedLines.length > 0 && selectedLines.every(lineReady)
 
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
+
   async function salvar() {
     dispatch({ type: 'SAVE_START' })
+    setProgress({ done: 0, total: selectedLines.length })
     try {
       // Separa em 3 grupos: únicos (batch), parcelados (1 chamada/linha), recorrentes (1 chamada/linha)
       const unicos: { line: LineState; payload: CreatePayload<'lancamentos'> }[] = []
@@ -210,7 +213,9 @@ export function ImportarPage({ me, competencia }: Props) {
         const res = await batchCreate('lancamentos', unicos.map((u) => u.payload))
         ok += res.results.filter((r) => r.ok).length
         for (const r of res.results) if (!r.ok) errs.push((r as { error: string }).error)
+        setProgress({ done: unicos.length, total: selectedLines.length })
       }
+      let feitas = unicos.length
 
       for (const l of parcelados) {
         try {
@@ -228,6 +233,7 @@ export function ImportarPage({ me, competencia }: Props) {
         } catch (err) {
           errs.push(`série "${l.descricao}": ${(err as Error).message}`)
         }
+        setProgress({ done: ++feitas, total: selectedLines.length })
       }
 
       for (const l of recorrentes) {
@@ -246,8 +252,10 @@ export function ImportarPage({ me, competencia }: Props) {
         } catch (err) {
           errs.push(`recorrente "${l.descricao}": ${(err as Error).message}`)
         }
+        setProgress({ done: ++feitas, total: selectedLines.length })
       }
 
+      setProgress(null)
       dispatch({ type: 'SAVE_OK', result: { ok, extras, fail: errs.length, errors: errs.slice(0, 5) } })
 
       // Registra mappings das linhas salvas pra próximas importações.
@@ -264,6 +272,7 @@ export function ImportarPage({ me, competencia }: Props) {
       }
       Promise.all(recordJobs).then(() => autoCat.refetch())
     } catch (err) {
+      setProgress(null)
       dispatch({ type: 'SAVE_FAIL', error: (err as Error).message })
     }
   }
@@ -557,15 +566,22 @@ export function ImportarPage({ me, competencia }: Props) {
 
           {error && <p className="error-msg">{error}</p>}
 
+          {phase === 'saving' && progress && (
+            <div role="status" aria-live="polite" className="hint" style={{ position: 'sticky', bottom: '3.6rem' }}>
+              Gravando na planilha… não feche esta tela.
+              <div className="progress-bar"><span style={{ width: `${Math.max(8, (progress.done / Math.max(1, progress.total)) * 100)}%` }} /></div>
+            </div>
+          )}
           <div className="form-actions" style={{ position: 'sticky', bottom: 0, background: 'var(--bg)', padding: '0.75rem 0' }}>
             <button type="button" className="btn" onClick={() => dispatch({ type: 'RESET' })} disabled={phase === 'saving'}>Cancelar</button>
             <button
               type="button"
-              className="btn btn-primary"
+              className={'btn btn-primary' + (phase === 'saving' ? ' btn-busy' : '')}
               disabled={!allReady || phase === 'saving'}
+              aria-busy={phase === 'saving'}
               onClick={salvar}
             >
-              {phase === 'saving' ? 'Salvando…' : `Salvar ${selectedLines.length} lançamento${selectedLines.length === 1 ? '' : 's'}`}
+              {phase === 'saving' ? <><span className="spinner" aria-hidden="true" />Salvando {progress?.done ?? 0}/{progress?.total ?? selectedLines.length}…</> : `Salvar ${selectedLines.length} lançamento${selectedLines.length === 1 ? '' : 's'}`}
             </button>
           </div>
         </>

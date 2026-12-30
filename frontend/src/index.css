@@ -506,6 +506,23 @@ main {
   border-color: var(--primary);
 }
 .btn-primary:hover { filter: brightness(1.1); }
+.btn-busy { cursor: progress !important; opacity: 0.85 !important; }
+.spinner {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.45em;
+  vertical-align: -0.12em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2s; } }
+.progress-bar { height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; margin-top: 0.4rem; }
+.progress-bar > span { display: block; height: 100%; background: var(--primary); transition: width 0.25s ease; }
+.row.row-busy { opacity: 0.5; pointer-events: none; }
 
 /* ========== Card / Form =============================================== */
 

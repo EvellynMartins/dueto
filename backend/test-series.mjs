@@ -17,7 +17,7 @@ const sheet = () => {
   })
   return {
     getRange: range, getDataRange: () => range(1, 1, d.length, d[0].length),
-    getLastColumn: () => (d[0] ? d[0].length : 0), getMaxRows: () => 1000, setFrozenRows() {},
+    getLastRow: () => d.length, getLastColumn: () => (d[0] ? d[0].length : 0), getMaxRows: () => 1000, setFrozenRows() {},
     appendRow: (a) => d.push([...a]), deleteRow: (i) => d.splice(i - 1, 1),
   }
 }
@@ -95,6 +95,16 @@ caso('parcelas importadas "(3/5)" ganham numeração própria por linha', () => 
 caso('parcelado sem sufixo mantém a descrição igual', () => {
   run(`reset(); createSerie_({table:'lancamentos',serie_tipo:'parcelado',parcela_total:2,data:Object.assign({},${base},{descricao:'Sofá'})});`)
   assert.deepEqual([...run(`readAll_('lancamentos').map(r=>r.descricao)`)], ['Sofá', 'Sofá'])
+})
+
+caso('batch_create grava em bloco, preserva ordem e isola linha inválida', () => {
+  run('reset()')
+  const r = run(`JSON.stringify(batchCreate_({table:'lancamentos',items:[${base},{data:'2026-10-06'},${base.replace('Netflix','Spotify')}]}))`)
+  const j = JSON.parse(r)
+  assert.equal(j.count, 2)
+  assert.deepEqual(j.results.map((x) => x.ok), [true, false, true])
+  const lst = JSON.parse(run("JSON.stringify(readAll_('lancamentos'))"))
+  assert.deepEqual(lst.map((x) => x.descricao), ['Netflix', 'Spotify'])
 })
 
 let falhas = 0

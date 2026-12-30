@@ -57,6 +57,7 @@ function createSerie_(params) {
   var sh = getOrCreateSheet_(tableName);
   var header = readHeader_(sh);
   var created = [];
+  var toWrite = [];
 
   for (var i = 0; i < qtd; i++) {
     var row = applyDefaultsAndCopy_(def, input);
@@ -81,9 +82,10 @@ function createSerie_(params) {
 
     row.id = Utilities.getUuid();
     var arr = header.map(function (c) { return Object.prototype.hasOwnProperty.call(row, c) ? row[c] : ''; });
-    sh.appendRow(arr);
+    toWrite.push(arr);
     created.push(row);
   }
+  appendRows_(sh, header, toWrite);
   return { serie_id: serieId, count: created.length, rows: created };
 }
 

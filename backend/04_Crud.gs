@@ -110,6 +110,7 @@ function batchCreate_(params) {
   var sh = getOrCreateSheet_(params.table);
   var header = readHeader_(sh);
   var results = [];
+  var toWrite = [];
 
   for (var i = 0; i < items.length; i++) {
     try {
@@ -121,12 +122,14 @@ function batchCreate_(params) {
       if (def.crossValidate) def.crossValidate(row);
       row.id = Utilities.getUuid();
       var arr = header.map(function (c) { return Object.prototype.hasOwnProperty.call(row, c) ? row[c] : ''; });
-      sh.appendRow(arr);
+      toWrite.push(arr);
       results.push({ ok: true, data: row });
     } catch (e) {
       results.push({ ok: false, error: String(e && e.message || e), index: i });
     }
   }
+  appendRows_(sh, header, toWrite);
+
   var okCount = 0;
   for (var k = 0; k < results.length; k++) if (results[k].ok) okCount++;
   return { count: okCount, total: items.length, results: results };

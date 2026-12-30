@@ -13,6 +13,7 @@ export interface RowBase {
 export interface PessoaRow extends RowBase {
   nome: Pessoa
   cor: string
+  pix_chave?: string
 }
 
 export interface CategoriaRow extends RowBase {

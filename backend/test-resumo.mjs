@@ -127,6 +127,90 @@ caso('calcularResumoQuinzena_: no máximo 5 categorias no top', () => {
   assert.equal(t.length, 5); assert.equal(t[0].categoria, 'G')
 })
 
+// ---------- Task 2: Gemini, e-mail e envio ----------
+const resumoOk = `{ini:'2026-12-01',fim:'2026-12-15',competencia:'2026-12',despesasQuinzena:180,despesasQuinzenaAnterior:90,variacaoPct:100,topCategorias:[{categoria:'Mercado',valor:150}],receitasMes:1000,despesasMes:180,saldoMes:820}`
+const okGemini = (t) => ({ code: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: t }] } }] }) })
+caso('comentarGemini_: devolve o texto; chave só no header, nunca na URL', () => {
+  run('reset()'); ctx.mock.props.GEMINI_API_KEY = 'CHAVE-SECRETA'; ctx.mock.fetchResp = [okGemini('Gastaram mais em Mercado.')]
+  assert.equal(run(`comentarGemini_(${resumoOk})`), 'Gastaram mais em Mercado.')
+  const c = ctx.mock.fetchCalls[0]
+  assert.equal(c.opts.headers['x-goog-api-key'], 'CHAVE-SECRETA')
+  assert.ok(!c.url.includes('CHAVE-SECRETA'))
+  assert.ok(c.url.includes('generativelanguage.googleapis.com'))
+})
+caso('comentarGemini_: sem GEMINI_API_KEY não chama a rede', () => {
+  run('reset()'); ctx.mock.fetchResp = [okGemini('x')]
+  assert.equal(run(`comentarGemini_(${resumoOk})`), null)
+  assert.equal(ctx.mock.fetchCalls.length, 0)
+})
+caso('comentarGemini_: 500 duas vezes → null após exatamente 2 chamadas', () => {
+  run('reset()'); ctx.mock.props.GEMINI_API_KEY = 'k'; ctx.mock.fetchResp = [{ code: 500, body: '' }]
+  assert.equal(run(`comentarGemini_(${resumoOk})`), null)
+  assert.equal(ctx.mock.fetchCalls.length, 2)
+})
+caso('comentarGemini_: exceção de rede → null', () => {
+  run('reset()'); ctx.mock.props.GEMINI_API_KEY = 'k'; ctx.mock.fetchResp = [new Error('timeout')]
+  assert.equal(run(`comentarGemini_(${resumoOk})`), null)
+})
+caso('comentarGemini_: 200 sem candidates ou com texto vazio → null, 1 chamada', () => {
+  for (const body of [{ code: 200, body: '{}' }, okGemini('   '), { code: 200, body: 'não é json' }]) {
+    run('reset()'); ctx.mock.props.GEMINI_API_KEY = 'k'; ctx.mock.fetchResp = [body]
+    assert.equal(run(`comentarGemini_(${resumoOk})`), null)
+    assert.equal(ctx.mock.fetchCalls.length, 1)
+  }
+})
+caso('comentarGemini_: payload tem os números e nenhum e-mail ou descrição', () => {
+  run('reset()'); semear('pessoas', [{ id: 'p1', nome: 'Bam', cor: '#fff', email: 'bam@x.com' }])
+  ctx.mock.props.GEMINI_API_KEY = 'k'; ctx.mock.fetchResp = [okGemini('ok')]
+  run(`comentarGemini_(${resumoOk})`)
+  const corpo = ctx.mock.fetchCalls[0].opts.payload
+  assert.ok(corpo.includes('180') && corpo.includes('Mercado'))
+  assert.ok(!corpo.includes('bam@x.com'))
+})
+caso('montarEmailResumo_: escapa HTML, sem % se variação null, sem bloco se comentário null', () => {
+  const r = `{ini:'2026-12-01',fim:'2026-12-15',competencia:'2026-12',despesasQuinzena:10,despesasQuinzenaAnterior:0,variacaoPct:null,topCategorias:[{categoria:'A<i>&"x',valor:10}],receitasMes:100,despesasMes:10,saldoMes:90}`
+  const e = json(`montarEmailResumo_(${r}, null)`)
+  assert.ok(!e.html.includes('<i>')); assert.ok(e.html.includes('A&lt;i&gt;&amp;&quot;x'))
+  assert.ok(!e.html.includes('%')); assert.ok(!e.html.includes('data-comentario'))
+  assert.equal(e.assunto, 'Dueto · resumo 01/12 a 15/12')
+  const e2 = json(`montarEmailResumo_(${resumoOk}, 'Texto <script>')`)
+  assert.ok(e2.html.includes('data-comentario')); assert.ok(e2.html.includes('Texto &lt;script&gt;')); assert.ok(e2.html.includes('100%'))
+})
+const pessoas = (...emails) => semear('pessoas', emails.map((e, i) => ({ id: 'p' + i, nome: ['Bam', 'Evellyn'][i], cor: '#fff', email: e })))
+caso('enviarResumoQuinzenal_: fora do dia não envia', () => {
+  run('reset()'); pessoas('a@x.com', 'b@x.com')
+  assert.deepEqual(json(`enviarResumoQuinzenal_('2026-12-10')`), { enviado: false, motivo: 'fora_do_dia' })
+  assert.equal(ctx.mock.mails.length, 0)
+})
+caso('enviarResumoQuinzenal_: dois e-mails → um envio para os dois', () => {
+  run('reset()'); pessoas('a@x.com', 'b@x.com')
+  const r = json(`enviarResumoQuinzenal_('2026-12-16')`)
+  assert.equal(r.enviado, true); assert.equal(ctx.mock.mails.length, 1)
+  assert.equal(ctx.mock.mails[0].to, 'a@x.com,b@x.com')
+})
+caso('enviarResumoQuinzenal_: só um e-mail preenchido → só ele', () => {
+  run('reset()'); pessoas('', 'b@x.com'); run(`enviarResumoQuinzenal_('2026-12-16')`)
+  assert.equal(ctx.mock.mails[0].to, 'b@x.com')
+})
+caso('enviarResumoQuinzenal_: nenhum e-mail → não envia', () => {
+  run('reset()'); pessoas('', '')
+  assert.deepEqual(json(`enviarResumoQuinzenal_('2026-12-16')`), { enviado: false, motivo: 'sem_destinatarios' })
+  assert.equal(ctx.mock.mails.length, 0)
+})
+caso('enviarResumoQuinzenal_: Gemini falhando não impede o e-mail', () => {
+  run('reset()'); pessoas('a@x.com', ''); ctx.mock.props.GEMINI_API_KEY = 'k'; ctx.mock.fetchResp = [{ code: 500, body: '' }]
+  assert.equal(json(`enviarResumoQuinzenal_('2026-12-16')`).enviado, true)
+  assert.equal(ctx.mock.mails.length, 1); assert.ok(!ctx.mock.mails[0].htmlBody.includes('data-comentario'))
+})
+caso('enviarResumoQuinzenal_: apenasPara substitui os destinatários', () => {
+  run('reset()'); pessoas('a@x.com', 'b@x.com'); run(`enviarResumoQuinzenal_('2026-12-16', {apenasPara:'x@y.com'})`)
+  assert.equal(ctx.mock.mails[0].to, 'x@y.com')
+})
+caso('enviarResumoQuinzenal (gatilho): usa a data de hoje e não quebra fora do dia', () => {
+  run('reset()'); pessoas('a@x.com', 'b@x.com'); run('enviarResumoQuinzenal()')
+  assert.ok(ctx.mock.mails.length <= 1)
+})
+
 let falhas = 0
 for (const [nome, fn] of casos) {
   try { fn(); console.log('ok   ', nome) } catch (e) { falhas++; console.log('FALHA', nome, '\n     ', e.message.split('\n')[0]) }

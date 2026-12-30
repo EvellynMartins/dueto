@@ -166,6 +166,8 @@ Uma única URL, com `action`. `ping` é aberta; o resto exige autenticação.
 
 ## 8. Problemas encontrados
 
+> **Status na cópia (Dueto):** todos os 10 itens abaixo foram corrigidos. #1–#3 em `faf743a` (testes `backend/test-series.mjs`); #4–#10 no commit seguinte (testes `frontend/scripts/test-lib.mjs`). #10 foi mitigado (cache de share + 3 chamadas por vez), sem endpoint novo: as listas completas ainda são baixadas. Produção não foi alterada.
+
 ### Confirmados em simulação do backend (código real, planilha em memória)
 
 | # | Problema | Efeito | Onde |

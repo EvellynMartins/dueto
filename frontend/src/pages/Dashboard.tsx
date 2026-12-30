@@ -43,6 +43,34 @@ function listMonthsInRange(start: string, end: string): string[] {
   return out
 }
 
+// Share de mês fechado não muda; o de mês aberto muda só se receitas forem
+// editadas. Cache curto evita refazer N chamadas a cada troca de período.
+const SHARE_TTL_MS = 60 * 1000
+const shareCache = new Map<string, { at: number; data: ShareData | null }>()
+
+async function loadShares(competencias: string[]): Promise<Record<string, ShareData>> {
+  const map: Record<string, ShareData> = {}
+  const pend: string[] = []
+  const now = Date.now()
+  for (const c of competencias) {
+    const hit = shareCache.get(c)
+    if (hit && now - hit.at < SHARE_TTL_MS) { if (hit.data) map[c] = hit.data }
+    else pend.push(c)
+  }
+  // No máximo 3 chamadas simultâneas: o Apps Script engasga com rajadas.
+  let next = 0
+  async function worker() {
+    while (next < pend.length) {
+      const c = pend[next++]
+      const data = await getShare(c).catch(() => null)
+      shareCache.set(c, { at: Date.now(), data })
+      if (data) map[c] = data
+    }
+  }
+  await Promise.all([worker(), worker(), worker()])
+  return map
+}
+
 export function DashboardPage({ competencia, filters }: Props) {
   const [allLanc, setAllLanc] = useState<LancamentoRow[]>([])
   const [allRec, setAllRec] = useState<ReceitaRow[]>([])
@@ -76,16 +104,9 @@ export function DashboardPage({ competencia, filters }: Props) {
         setAllInv(invs)
         setAllInvSaldos(sals)
         setLoading(false)
-        // Fase 2 (lenta, em background): shares por competência. Não bloqueia
-        // o render. Quando completar, dashboard re-renderiza com números
-        // precisos (relevante só quando filter pessoa != 'casal').
-        const competencias = listMonthsInRange(start, end)
-        Promise.all(competencias.map((c) => getShare(c).catch(() => null)))
-          .then((sharesArr) => {
-            const map: Record<string, ShareData> = {}
-            competencias.forEach((c, i) => { if (sharesArr[i]) map[c] = sharesArr[i] as ShareData })
-            setShares(map)
-          })
+        // Fase 2 (lenta, em background): shares por competência (cache de 1 min,
+        // 3 chamadas por vez). Não bloqueia o render.
+        loadShares(listMonthsInRange(start, end)).then(setShares)
       })
       .catch((err: Error) => {
         setError(err.message)

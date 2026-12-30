@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import type { InvestimentoMovimentoRow, InvestimentoSaldoRow, Titular } from '../api/types'
+import { calcularAnalise, type AnaliseInvest } from '../lib/analiseInvest'
 import { formatDateBR } from '../lib/format'
 
 /**
@@ -14,14 +15,7 @@ import { formatDateBR } from '../lib/format'
 
 export interface InvestimentoInsights {
   patrimonioAtual: { total: number; ativos: number }
-  analise: {
-    saldoInicial: number
-    saldoFinal: number
-    aportes: number
-    resgates: number
-    rendimento: number
-    rentPct: number | null
-  }
+  analise: AnaliseInvest
   evolucao: {
     data: Array<Record<string, string | number>>
     titulares: Titular[]
@@ -46,38 +40,7 @@ export function useInvestimentoInsights(
     return { total, ativos: latest.size }
   }, [saldos])
 
-  const analise = useMemo(() => {
-    const saldoInicialMap = new Map<string, InvestimentoSaldoRow>()
-    const saldoFinalMap = new Map<string, InvestimentoSaldoRow>()
-    for (const s of saldos) {
-      const k = `${s.titular}|${s.instituicao}|${s.ativo}`
-      if ((s.data || '').localeCompare(inicio) <= 0) {
-        const cur = saldoInicialMap.get(k)
-        if (!cur || (s.data || '').localeCompare(cur.data || '') > 0) saldoInicialMap.set(k, s)
-      }
-      if ((s.data || '').localeCompare(fim) <= 0) {
-        const cur = saldoFinalMap.get(k)
-        if (!cur || (s.data || '').localeCompare(cur.data || '') > 0) saldoFinalMap.set(k, s)
-      }
-    }
-    let saldoInicial = 0, saldoFinal = 0
-    for (const s of saldoInicialMap.values()) saldoInicial += Number(s.valor_saldo) || 0
-    for (const s of saldoFinalMap.values()) saldoFinal += Number(s.valor_saldo) || 0
-
-    let aportes = 0, resgates = 0
-    for (const m of movs) {
-      const data = String(m.data || '')
-      if (data < inicio || data > fim) continue
-      const v = Number(m.valor) || 0
-      if (m.tipo === 'aporte') aportes += v
-      else resgates += v
-    }
-    const rendimento = saldoFinal - saldoInicial - aportes + resgates
-    const base = saldoInicial + aportes
-    const rentPct = base > 0 ? (rendimento / base) * 100 : null
-
-    return { saldoInicial, saldoFinal, aportes, resgates, rendimento, rentPct }
-  }, [saldos, movs, inicio, fim])
+  const analise = useMemo(() => calcularAnalise(saldos, movs, inicio, fim), [saldos, movs, inicio, fim])
 
   // Evolução: pra cada data com snapshot, soma saldos mais recentes <= aquela data
   // por (titular, instituicao+ativo). Resultado vira uma row do LineChart.

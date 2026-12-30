@@ -1,0 +1,65 @@
+// Testes das regras puras em src/lib (sem rede). Uso: node scripts/test-lib.mjs  (Node >= 22.18)
+import assert from 'node:assert/strict'
+import { calcularRateios, entraNoAcerto } from '../src/lib/acerto.ts'
+import { acharDuplicadas } from '../src/lib/dedupe.ts'
+import { calcularAnalise } from '../src/lib/analiseInvest.ts'
+import { parseBRL } from '../src/lib/format.ts'
+
+const casos = []
+const caso = (n, f) => casos.push([n, f])
+const L = (o) => ({ id: 'x', competencia: '2026-12', data: '2026-12-10', valor: 100, pagador: 'Bam', tipo: 'conjunto', dono: '', serie_tipo: '', ...o })
+const share = { Bam: 0.6, Evellyn: 0.4 }
+
+caso('acerto: individual paga pelo outro entra e o dono deve o valor cheio', () => {
+  const r = L({ tipo: 'individual', dono: 'Evellyn', pagador: 'Bam', valor: 80 })
+  assert.equal(entraNoAcerto(r), true)
+  assert.deepEqual(calcularRateios([r], share)[0].devido, { Bam: 0, Evellyn: 80 })
+})
+caso('acerto: individual paga pelo próprio dono não entra', () => {
+  assert.equal(entraNoAcerto(L({ tipo: 'individual', dono: 'Bam', pagador: 'Bam' })), false)
+})
+caso('acerto: conjunta continua rateada pelo share', () => {
+  assert.deepEqual(calcularRateios([L({ pagador: 'Bam' })], share)[0].devido, { Bam: 60, Evellyn: 40 })
+})
+caso('parseBRL aceita 1.234,56 (usado em "marcar como pago")', () => {
+  assert.equal(parseBRL('1.234,56'), 1234.56)
+  assert.equal(parseBRL('50,5'), 50.5)
+})
+caso('dedupe: parcela já criada pela série é achada mesmo com vencimento em outro dia', () => {
+  const ex = [L({ data: '2026-12-08', competencia: '2026-12', valor: 250, serie_tipo: 'parcelado' })]
+  assert.deepEqual(acharDuplicadas([{ data: '2026-12-15', valor: 250, temParcela: true }], ex), [0])
+})
+caso('dedupe: mesmo valor sem parcela em dia diferente não é duplicada', () => {
+  const ex = [L({ data: '2026-12-08', valor: 250, serie_tipo: 'parcelado' })]
+  assert.deepEqual(acharDuplicadas([{ data: '2026-12-15', valor: 250, temParcela: false }], ex), [])
+})
+caso('dedupe: data + valor iguais continua duplicada', () => {
+  assert.deepEqual(acharDuplicadas([{ data: '2026-12-10', valor: 100, temParcela: false }], [L()]), [0])
+})
+const S = (data, v, ativo = 'CDB') => ({ id: data + ativo, data, titular: 'Bam', instituicao: 'Banco', ativo, valor_saldo: v })
+const M = (data, tipo, v, ativo = 'CDB') => ({ id: data + tipo, data, titular: 'Bam', instituicao: 'Banco', ativo, tipo, valor: v })
+caso('invest: ativo sem saldo anterior e sem aporte não vira rendimento', () => {
+  const a = calcularAnalise([S('2026-03-10', 10000)], [], '2026-01-01', '2026-12-31')
+  assert.equal(a.rendimento, 0)
+  assert.equal(a.ativosSemBase, 1)
+})
+caso('invest: ativo sem base com aporte depois do 1º saldo mede só o que passou', () => {
+  const a = calcularAnalise([S('2026-03-10', 10000), S('2026-12-01', 11500)], [M('2026-06-01', 'aporte', 1000)], '2026-01-01', '2026-12-31')
+  assert.equal(a.rendimento, 500)
+})
+caso('invest: ativo com saldo anterior mantém a fórmula original', () => {
+  const a = calcularAnalise([S('2025-12-31', 1000), S('2026-12-31', 1700)], [M('2026-06-01', 'aporte', 500)], '2026-01-01', '2026-12-31')
+  assert.equal(a.rendimento, 200)
+  assert.equal(a.saldoInicial, 1000)
+  assert.equal(a.ativosSemBase, 0)
+})
+caso('invest: saldo zero (resgate total) conta como saldo final 0', () => {
+  const a = calcularAnalise([S('2025-12-31', 1000), S('2026-12-31', 0)], [M('2026-10-01', 'resgate', 1100)], '2026-01-01', '2026-12-31')
+  assert.equal(a.saldoFinal, 0)
+  assert.equal(a.rendimento, 100)
+})
+
+let f = 0
+for (const [n, fn] of casos) { try { fn(); console.log('ok   ', n) } catch (e) { f++; console.log('FALHA', n, '\n     ', e.message.split('\n')[0]) } }
+console.log(f ? `\n${f} falha(s)` : `\n${casos.length}/${casos.length} passaram`)
+process.exit(f ? 1 : 0)

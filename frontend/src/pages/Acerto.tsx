@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { acertosPagos, closeShare, getShare, lancamentos, reopenShare } from '../api/client'
 import type { AcertoPagoRow, LancamentoRow, Pessoa, ShareData } from '../api/types'
 import { todayISO } from '../lib/competencia'
-import { formatBRL, formatCompetenciaBR, formatDateBR } from '../lib/format'
+import { calcularRateios, entraNoAcerto } from '../lib/acerto'
+import { formatBRL, formatCompetenciaBR, formatDateBR, parseBRL } from '../lib/format'
 
 interface Props {
   competencia: string
@@ -10,33 +11,6 @@ interface Props {
 
 function r2(n: number): number {
   return Math.round(n * 100) / 100
-}
-
-interface RowRateio {
-  row: LancamentoRow
-  devido: { Bam: number; Evellyn: number }
-}
-
-/**
- * Para cada despesa conjunta V paga por P, devido[outro] = round(V*share_outro, 2),
- * e devido[P] absorve o resíduo de centavo: devido[P] = V - devido[outro].
- */
-function calcularRateios(rows: LancamentoRow[], share: ShareData): RowRateio[] {
-  return rows.map((row) => {
-    const v = Number(row.valor) || 0
-    const pagador = row.pagador
-    const outro: Pessoa = pagador === 'Bam' ? 'Evellyn' : 'Bam'
-    const shareOutro = share[outro]
-    const devidoOutro = r2(v * shareOutro)
-    const devidoPagador = r2(v - devidoOutro)
-    return {
-      row,
-      devido: {
-        Bam: pagador === 'Bam' ? devidoPagador : devidoOutro,
-        Evellyn: pagador === 'Evellyn' ? devidoPagador : devidoOutro,
-      },
-    }
-  })
 }
 
 export function AcertoPage({ competencia }: Props) {
@@ -52,11 +26,12 @@ export function AcertoPage({ competencia }: Props) {
     setError(null)
     Promise.all([
       getShare(competencia),
-      lancamentos.list({ competencia, tipo: 'conjunto' }),
+      lancamentos.list({ competencia }),
       acertosPagos.list({ competencia }),
     ])
       .then(([s, ls, ps]) => {
         setShare(s)
+        ls = ls.filter(entraNoAcerto)
         ls.sort((a, b) => (b.data || '').localeCompare(a.data || ''))
         setRows(ls)
         ps.sort((a, b) => (b.data || '').localeCompare(a.data || ''))
@@ -153,7 +128,7 @@ export function AcertoPage({ competencia }: Props) {
       '',
     )
     if (valorStr === null) return // cancel
-    const valor = valorStr.trim() === '' ? valorAcerto : Number(valorStr.replace(',', '.'))
+    const valor = valorStr.trim() === '' ? valorAcerto : parseBRL(valorStr)
     if (!isFinite(valor) || valor <= 0) {
       alert('Valor inválido.')
       return

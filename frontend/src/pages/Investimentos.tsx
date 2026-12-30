@@ -83,7 +83,8 @@ export function InvestimentosPage({ filters, me }: Props) {
         return 'preencha data, titular, instituição e ativo'
       }
       const v = parseBRL(f.valor)
-      if (!v || v < 0) return 'valor inválido'
+      // 0 é válido: registra o resgate total do ativo
+      if (f.valor.trim() === '' || !Number.isFinite(v) || v < 0) return 'valor inválido'
       return null
     },
     save: async (f) => {
@@ -239,6 +240,9 @@ export function InvestimentosPage({ filters, me }: Props) {
         </div>
         <p className="muted-light" style={{ fontSize: '0.78rem', marginTop: '0.5rem' }}>
           rendimento = saldo_final − saldo_inicial − aportes + resgates (rentabilidade é aproximação, não TIR)
+          {analise.ativosSemBase > 0 && (
+            <> · {analise.ativosSemBase} ativo{analise.ativosSemBase === 1 ? '' : 's'} sem saldo anterior ao período: rendimento medido a partir do primeiro saldo registrado nele</>
+          )}
         </p>
       </div>
 

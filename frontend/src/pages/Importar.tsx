@@ -3,23 +3,11 @@ import { batchCreate, createSerieParcelado, createSerieRecorrente, lancamentos a
 import type { CreatePayload, LancamentoRow, Pessoa } from '../api/types'
 import { useAutoCategorias } from '../hooks/useAutoCategorias'
 import { useCategorias } from '../hooks/useCategorias'
+import { acharDuplicadas } from '../lib/dedupe'
 import { formatBRL, formatDateBR, parseBRL } from '../lib/format'
 import { extractPdfLinesWithMeta, getLastExtractionDebug } from '../lib/parsers/pdf-extract'
 import { BANKS, BANK_ORDER, detectBank, parseFatura, type Bank, type BankSelection } from '../lib/parsers/registry'
 import { importarReducer, initialImportarState, type LineState } from './importarReducer'
-
-/**
- * Hash de match pro dedupe: data + valor.
- *
- * Por que NÃO usar descrição: o usuário renomeia (ex.: 'PG*POSTOOSCAR' →
- * 'Posto') depois do save, e a próxima fatura traz o nome bruto do parser
- * de novo — sem match em descrição, falso negativo. Aqui aceitamos falso
- * positivo (dois gastos de R$50 no mesmo dia em lojas diferentes) que é
- * raro e custa só um clique pra remarcar manualmente.
- */
-function dupeKey(data: string, valor: number): string {
-  return `${data}|${valor.toFixed(2)}`
-}
 
 /**
  * Infere pessoa (Bam/Evellyn) a partir do titular da fatura. Cartão de
@@ -130,14 +118,10 @@ export function ImportarPage({ me }: Props) {
         if (comp) lookups.push(lancamentosApi.list({ competencia: comp }))
         if (compAnterior) lookups.push(lancamentosApi.list({ competencia: compAnterior }))
         const existing = (await Promise.all(lookups)).flat()
-        const existingKeys = new Set(
-          existing.map((r) => dupeKey(r.data, Number(r.valor) || 0)),
+        const dupeIdx = acharDuplicadas(
+          initial.map((l) => ({ data: l.data, valor: parseBRL(l.valor_input), temParcela: !!l.parser_parcela_num })),
+          existing,
         )
-        const dupeIdx: number[] = []
-        initial.forEach((line, i) => {
-          const k = dupeKey(line.data, parseBRL(line.valor_input))
-          if (existingKeys.has(k)) dupeIdx.push(i)
-        })
         if (dupeIdx.length > 0) {
           dispatch({ type: 'SET_DUPE_FLAGS', dupeIndexes: dupeIdx })
         }
@@ -448,7 +432,7 @@ export function ImportarPage({ me }: Props) {
                 <div className="import-row-body">
                   {l.dupe && (
                     <p className="muted-light" style={{ margin: 0, fontSize: '0.7rem' }}>
-                      ⚠ provável duplicada — já existe lançamento com mesma data + valor + descrição
+                      ⚠ provável duplicada — já existe lançamento com mesma data + valor, ou parcela de série com esse valor neste mês
                     </p>
                   )}
                   <div className="import-line">

@@ -83,7 +83,7 @@ function calcularResumoQuinzena_(periodo) {
 
 // ---------- Gemini ----------
 
-var GEMINI_MODELO_PADRAO = 'gemini-2.5-flash';
+var GEMINI_MODELO_PADRAO = 'gemini-3.5-flash-lite';
 
 /**
  * Comentário de 3 a 5 frases sobre o resumo, ou null se algo falhar.
@@ -115,10 +115,11 @@ function comentarGemini_(resumo) {
       codigo = resp.getResponseCode();
       if (codigo === 200) {
         var j = JSON.parse(resp.getContentText());
-        var texto = j && j.candidates && j.candidates[0] && j.candidates[0].content &&
-          j.candidates[0].content.parts && j.candidates[0].content.parts[0] &&
-          j.candidates[0].content.parts[0].text;
-        texto = texto ? String(texto).trim() : '';
+        var partes = (j && j.candidates && j.candidates[0] && j.candidates[0].content &&
+          j.candidates[0].content.parts) || [];
+        // Junta só as partes de texto da resposta (ignora partes de raciocínio).
+        var texto = partes.filter(function (p) { return p && p.text && !p.thought; })
+          .map(function (p) { return p.text; }).join('').trim();
         return texto || null;
       }
     } catch (e) {

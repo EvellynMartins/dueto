@@ -138,6 +138,12 @@ caso('comentarGemini_: devolve o texto; chave só no header, nunca na URL', () =
   assert.ok(!c.url.includes('CHAVE-SECRETA'))
   assert.ok(c.url.includes('generativelanguage.googleapis.com'))
 })
+caso('comentarGemini_: junta partes de texto e ignora partes de raciocínio; modelo padrão atual', () => {
+  run('reset()'); ctx.mock.props.GEMINI_API_KEY = 'k'
+  ctx.mock.fetchResp = [{ code: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: 'pensando...', thought: true }, { text: 'Frase um. ' }, { text: 'Frase dois.' }] } }] }) }]
+  assert.equal(run(`comentarGemini_(${resumoOk})`), 'Frase um. Frase dois.')
+  assert.ok(ctx.mock.fetchCalls[0].url.includes('/models/gemini-3.5-flash-lite:'))
+})
 caso('comentarGemini_: sem GEMINI_API_KEY não chama a rede', () => {
   run('reset()'); ctx.mock.fetchResp = [okGemini('x')]
   assert.equal(run(`comentarGemini_(${resumoOk})`), null)

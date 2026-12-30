@@ -15,7 +15,7 @@
 - Envio nos dias 1 e 16, às 8h, fuso `America/Sao_Paulo` (já no `appsscript.json`). Dia 1 cobre 16–fim do mês anterior; dia 16 cobre 1–15.
 - Destinatários: `email` não vazio da tabela `pessoas`; se só um existir, vai só para ele; se nenhum, não envia e registra no log.
 - O Gemini nunca calcula nem inventa valores; recebe só o resumo já calculado. Falha do Gemini não impede o e-mail.
-- Chave da API em propriedade de script `GEMINI_API_KEY`; nunca no código, repositório ou log. Modelo em `GEMINI_MODEL` (padrão `gemini-2.5-flash`).
+- Chave da API em propriedade de script `GEMINI_API_KEY`; nunca no código, repositório ou log. Modelo em `GEMINI_MODEL` (padrão `gemini-3.5-flash-lite`).
 - Não alterar `PUBLIC_ACTIONS` (nenhuma action nova exposta na web).
 - Receitas só existem por mês (`competencia`); o e-mail mostra receitas, despesas e saldo **do mês**, e despesas e categorias **da quinzena**.
 - Sem commit de dados reais nem de chaves (repositório é público).

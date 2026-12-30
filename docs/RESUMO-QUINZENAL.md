@@ -11,7 +11,7 @@ Nos dias **1 e 16, às 8h**, o Apps Script manda um e-mail com o resumo da quinz
 
 1. Publique os `.gs` no Apps Script (fluxo de `AMBIENTE-TESTE.md` / `SUBIDA-PROD.md`).
 2. Chave do Gemini: gere em https://aistudio.google.com/apikey. No Apps Script: Configurações do projeto → Propriedades do script →
-   adicione `GEMINI_API_KEY`. (Opcional: `GEMINI_MODEL`, padrão `gemini-2.5-flash`.) Nunca coloque a chave no código ou no git.
+   adicione `GEMINI_API_KEY`. (Opcional: `GEMINI_MODEL`, padrão `gemini-3.5-flash-lite`.) Nunca coloque a chave no código ou no git.
 3. No editor, rode `enviarResumoTeste`. Aceite as permissões (enviar e-mail e requisições externas). O e-mail chega só para quem está logado.
 4. Rode `instalarGatilhoResumo` uma vez. Rodar de novo não duplica o gatilho.
 5. Confirme que `pessoas.email` está preenchido (Evellyn e Bam). Sem e-mail, ninguém recebe.

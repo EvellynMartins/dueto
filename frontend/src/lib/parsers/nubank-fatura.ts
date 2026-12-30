@@ -3,7 +3,7 @@
  *
  * Layout (calibrado com samples/nubank-2026-05.pdf):
  *  - Meta de vencimento na pág. 1: "Data de vencimento: DD MMM YYYY" (MMM = JAN/FEV/...)
- *  - Titular vem nos headers das págs. 2+ em CAIXA ALTA ("EVELLYN MARTINS DOS REIS")
+ *  - Titular vem nos headers das págs. 2+ em CAIXA ALTA ("MARIA EXEMPLO DA SILVA")
  *  - Total da fatura: "Total a pagar R$ X.XXX,XX" (página de resumo)
  *  - Bloco de transações na seção "TRANSAÇÕES DE DD MMM A DD MMM" (pág. 5+)
  *  - Cada transação: "DD MMM [icon nu? / •••• 1234?] descrição  R$ X,XX"

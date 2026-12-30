@@ -3,7 +3,7 @@
 Tudo aqui é separado da produção: planilha própria, Apps Script próprio, Client ID próprio.
 **Nunca** use a URL da API nem o Client ID do app em produção.
 
-Planilha de teste (já criada): https://docs.google.com/spreadsheets/d/16UwwYPf4JhZMMCb2El526bV10zV8R_P1POSpqeC_MJw/edit
+Planilha de teste: crie a sua (o link da planilha de teste do mantenedor não é publicado aqui).
 
 ## Kit pronto
 
